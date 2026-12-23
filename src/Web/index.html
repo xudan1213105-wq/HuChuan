@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f4f6fa">
+  <title>互传 · 连接电脑</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#275aec"/><path fill="white" d="M13 19H37V12L53 24L37 36V29H13Z"/><path fill="#8ef3d5" d="M51 45H27V52L11 40L27 28V35H51Z"/></svg>
+    <strong>互传</strong>
+    <button class="link" id="leave" hidden>断开连接</button>
+  </header>
+  <main>
+    <section id="pairing">
+      <div class="art">
+        <svg viewBox="0 0 210 124" width="210" aria-hidden="true">
+          <ellipse cx="107" cy="111" rx="94" ry="9" fill="#dfe6f4"/>
+          <rect x="17" y="16" width="136" height="88" rx="9" fill="#2444a2"/><rect x="23" y="22" width="124" height="75" rx="4" fill="#4679ff"/>
+          <path d="M23 83L127 22H147V97H23Z" fill="#568bff"/>
+          <path d="M7 100H162V103Q161 111 151 111H18Q7 110 7 103Z" fill="#829ddc"/><path d="M66 100H104L100 104H70Z" fill="#d3e0ff"/>
+          <path d="M59 49H91V40L108 54L91 68V59H59Z" fill="white"/><path d="M108 76H76V85L59 71L76 57V66H108Z" fill="#8ef3d5"/>
+          <g transform="rotate(7 161 74)"><rect x="133" y="34" width="53" height="83" rx="9" fill="#122f77"/><rect x="137" y="38" width="45" height="75" rx="6" fill="#f7fbff"/><path stroke="#3863ea" stroke-width="3" stroke-linecap="round" d="M154 43H165M154 108H165"/><circle cx="159" cy="75" r="14" fill="#19b58c"/><path d="M153 75L158 80L166 70" stroke="white" stroke-width="3" stroke-linecap="round" fill="none"/></g>
+        </svg>
+      </div>
+      <h1>连接电脑</h1>
+      <p>连接同一 Wi-Fi，输入电脑上显示的配对码</p>
+      <form id="form">
+        <input id="pin" inputmode="numeric" type="text" autocomplete="off" required maxlength="6" pattern="[0-9]{6}" placeholder="000000" aria-label="六位配对码">
+        <button class="primary" id="connect">连接</button>
+      </form>
+      <p class="error" role="alert" id="error"></p>
+    </section>
+    <section id="transfer" hidden>
+      <div class="peer">
+        <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17V21M8 21H16"/></svg>
+        <div><b id="computer"></b><small id="status" role="status"></small></div>
+      </div>
+      <div class="send">
+        <h2>发送到电脑</h2>
+        <div class="actions">
+          <button class="primary" id="select"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 7V5Q2 3 4 3H10L13 6H20Q22 6 22 8V18Q22 20 20 20H4Q2 20 2 18Z"/><path d="M2 10H22"/></svg>选文件</button>
+          <button class="light" id="gallery"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M4 18L9 13L12 16L16 11L21 16"/></svg>照片 / 视频</button>
+        </div>
+        <input id="file" type="file" multiple hidden><input id="media" type="file" multiple hidden accept="image/*,video/*">
+        <small id="hint">选择后立即发送，传输时请保持页面开启。</small>
+        <ul id="uploads"></ul>
+      </div>
+      <div class="send">
+        <h2>文字互传</h2>
+        <textarea id="draft" rows="4" placeholder="粘贴提示词或诊断日志，最多 1 MiB" spellcheck="false"></textarea>
+        <button class="primary" id="sendText">发送文字</button><small role="status" id="textStatus"></small>
+        <div id="notes"></div>
+      </div>
+      <div class="receive">
+        <div class="heading"><h2>来自电脑 <span id="count"></span></h2><button class="link" id="refresh">刷新</button></div>
+        <ul id="downloads"></ul>
+        <p id="empty">在电脑端拖入文件，这里就会显示</p>
+        <small id="downloadHint" hidden>点击下载后，请在浏览器的下载记录中查看进度。</small>
+      </div>
+    </section>
+    <footer>局域网直传 · 请仅在可信网络使用</footer>
+  </main>
+</body>
+</html>

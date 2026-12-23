@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>HuChuan</AssemblyName>
+    <RootNamespace>HuChuan</RootNamespace>
+    <Product>互传</Product>
+    <Version>1.7.0</Version>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="QRCoder" Version="1.7.0" />
+    <EmbeddedResource Include="Web\*" />
+    <Resource Include="Assets\app.ico;Assets\logo.png" />
+    <InternalsVisibleTo Include="HuChuan.Tests" />
+  </ItemGroup>
+</Project>
+

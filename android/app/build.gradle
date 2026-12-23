@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' version '9.4.0' }
+android {
+    namespace 'cn.lan.huchuan'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'cn.lan.huchuan'
+        minSdk 29
+        targetSdk 36
+        versionCode 12
+        versionName '1.4.7'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation 'com.google.zxing:core:3.5.3'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    testImplementation 'junit:junit:4.13.2'
+}

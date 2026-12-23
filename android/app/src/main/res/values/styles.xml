@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The activity's custom views draw a light palette even in system night mode. -->
+    <style name="Theme.HuChuan" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">@color/hc_background</item>
+        <item name="android:colorBackground">@color/hc_background</item>
+        <item name="android:colorBackgroundFloating">@color/hc_surface</item>
+        <item name="android:colorPrimary">@color/hc_accent</item>
+        <item name="android:colorAccent">@color/hc_accent</item>
+        <item name="android:colorControlActivated">@color/hc_accent</item>
+        <item name="android:colorError">@color/hc_error</item>
+        <item name="android:textColorPrimary">@color/hc_ink</item>
+        <item name="android:textColorSecondary">@color/hc_secondary</item>
+        <item name="android:textColorHint">@color/hc_secondary</item>
+        <item name="android:textColorHighlight">@color/hc_selection</item>
+        <item name="android:alertDialogTheme">@style/Theme.HuChuan.Alert</item>
+        <item name="android:statusBarColor">@color/hc_background</item>
+        <item name="android:navigationBarColor">@color/hc_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.HuChuan.Alert" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:colorAccent">@color/hc_accent</item>
+        <item name="android:colorBackgroundFloating">@color/hc_surface</item>
+        <item name="android:dialogCornerRadius">18dp</item>
+        <item name="android:textColorPrimary">@color/hc_ink</item>
+        <item name="android:textColorSecondary">@color/hc_secondary</item>
+        <item name="android:textColorHighlight">@color/hc_selection</item>
+        <item name="android:buttonBarButtonStyle">@style/Widget.HuChuan.DialogButton</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/Widget.HuChuan.DialogButton</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/Widget.HuChuan.DialogButton</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/Widget.HuChuan.DialogButton</item>
+    </style>
+
+    <style name="Widget.HuChuan.DialogButton" parent="@android:style/Widget.Material.Light.Button.Borderless.Colored">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <!-- A dark scanner backdrop keeps system icons legible before the camera is ready. -->
+    <style name="Theme.HuChuan.Scan" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">@color/hc_scan_background</item>
+        <item name="android:colorBackground">@color/hc_scan_background</item>
+        <item name="android:alertDialogTheme">@style/Theme.HuChuan.Alert</item>
+        <item name="android:statusBarColor">@color/hc_scan_background</item>
+        <item name="android:navigationBarColor">@color/hc_scan_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

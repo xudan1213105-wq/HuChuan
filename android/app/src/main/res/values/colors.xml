@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match the programmatically drawn surfaces and controls in MainActivity. -->
+    <color name="hc_background">#F4F7FC</color>
+    <color name="hc_surface">#FFFFFF</color>
+    <color name="hc_ink">#172844</color>
+    <color name="hc_secondary">#586984</color>
+    <color name="hc_accent">#2459DC</color>
+    <color name="hc_selection">#382459DC</color>
+    <color name="hc_error">#A53624</color>
+    <color name="hc_scan_background">#101B30</color>
+</resources>
