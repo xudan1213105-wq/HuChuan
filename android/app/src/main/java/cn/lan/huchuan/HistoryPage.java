@@ -6,7 +6,6 @@ import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.*;
-import android.text.style.ForegroundColorSpan;
 import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -28,7 +27,7 @@ final class HistoryPage {
     private int styledDirection=-1,styledCategory=-1;
     final Button[] directions=new Button[DIRECTIONS.length], types=new Button[FileHistory.TYPES.length];
     final TextView empty,summary;
-    final Button filters,clearQuery,clearType,reset;
+    final Button filters,clearQuery,clearType,reset,packages;
     private final Button emptyReset;
     private final LinearLayout controls,search,arrivalBar;
     final TextView notice;
@@ -40,6 +39,7 @@ final class HistoryPage {
     private Anchor pendingAnchor;
     final Rows adapter=new Rows();
     final ListView list;
+    final ReceiveSelection selection;
     private List<Entry> source;
     private String error;
     private int direction,category,generation,shown;
@@ -98,7 +98,11 @@ final class HistoryPage {
             b.setTextSize(13);b.setMinWidth(ui.dp(48));ui.pad(b,10,5);
             ((LinearLayout.LayoutParams)b.getLayoutParams()).setMarginEnd(ui.dp(6));
         }
-        summary=ui.label(view,"",13);summary.setTextColor(MUTED);ui.pad(summary,2,4);
+        LinearLayout summaryRow=ui.row(view);
+        summaryRow.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        summary=ui.label(summaryRow,"",13);ui.flex(summary);summary.setTextColor(MUTED);ui.pad(summary,2,4);
+        packages=ui.action(summaryRow,"安装包",()->{direction=1;category=5;filter();});
+        ui.tint(packages,BG,BLUE);
         // The same filter sheet also carries direction when the keyboard leaves little height.
         view.addOnLayoutChangeListener((v,l,t,r,b,oldL,oldT,oldR,oldB)->{
             if(b<=t)return;
@@ -109,8 +113,6 @@ final class HistoryPage {
         summary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         list=new ListView(ui);list.setAdapter(adapter);list.setDivider(null);list.setDividerHeight(ui.dp(8));
         view.addView(list);ui.stretch(list,0);
-        list.setOnItemClickListener((p,v,i,id)->ui.opener.open((Entry)adapter.getItem(i)));
-        list.setOnItemLongClickListener((p,v,i,id)->{options((Entry)adapter.getItem(i));return true;});
         ScrollView placeholder=new ScrollView(ui);placeholder.setFillViewport(true);
         LinearLayout message=ui.column(null);message.setGravity(Gravity.CENTER);placeholder.addView(message);
         empty=ui.label(message,"",15);empty.setGravity(Gravity.CENTER);empty.setTextColor(MUTED);
@@ -120,6 +122,16 @@ final class HistoryPage {
         view.addView(placeholder);ui.stretch(placeholder,0);list.setEmptyView(placeholder);
         more=ui.action(view,"加载更多",()->loadPage(searchToken,tail));more.setVisibility(View.GONE);
         more.setMinHeight(ui.dp(48));ui.gap(more,8);
+        selection=new ReceiveSelection(ui,summaryRow,view,adapter::notifyDataSetChanged,this::selectAllReceived,
+                ids->{if(!ids.isEmpty())filter(anchor());});
+        selection.all.setContentDescription("全选当前筛选的收件");
+        list.setOnItemClickListener((p,v,i,id)->{
+            Entry entry=(Entry)adapter.getItem(i);
+            if(selection.active())selection.toggle(entry);else ui.opener.open(entry);
+        });
+        list.setOnItemLongClickListener((p,v,i,id)->{
+            if(!selection.active())options((Entry)adapter.getItem(i));return true;
+        });
         query.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){}
@@ -258,11 +270,13 @@ final class HistoryPage {
         boolean scoped=receivedIds!=null;
         arrivalBar.setVisibility(scoped?View.VISIBLE:View.GONE);
         search.setVisibility(scoped?View.GONE:View.VISIBLE);
+        packages.setVisibility(scoped?View.GONE:View.VISIBLE);
         boolean shortView=view.getHeight()>0 && view.getHeight()<ui.dp(narrow?344:300);
         controls.setVisibility(scoped || shortView?View.GONE:View.VISIBLE);
         if(scoped)notice.setText(receivedIds.length==0?"提醒已失效或记录已移除，已显示全部已接收文件":"正在定位本批收件…");
     }
     void showReceived(long[] ids){
+        selection.close();
         if(receivedIds==null)previousFilters=captureFilters();
         receivedIds=validIds(ids);
         Bundle incoming=new Bundle();incoming.putInt("direction",1);
@@ -272,6 +286,7 @@ final class HistoryPage {
     }
     boolean exitReceived(){
         if(receivedIds==null)return false;
+        selection.close();
         receivedIds=null;
         applyFilters(previousFilters);previousFilters=null;updateMode();
         adapter.items.clear();tail=null;shown=0;adapter.notifyDataSetChanged();
@@ -296,7 +311,24 @@ final class HistoryPage {
         error=ui.app.historyError;source=ui.app.records;filter(current);
     }
     void checkAgain(){generation++;checking.clear();availability.clear();adapter.notifyDataSetChanged();}
-    private void filter(){filter(null);}
+    private void filter(){selection.close();filter(null);}
+    private void selectAllReceived(){
+        int request=selection.beginSelectAll();
+        int kind=category;String term=query.getText().toString();long[] batch=receivedIds;
+        long selectedAt=System.currentTimeMillis();
+        ui.app.media.execute(()->{
+            List<Entry> matching=null;
+            try{
+                matching=batch==null?ui.app.database.page(1,kind,term,null,Integer.MAX_VALUE):
+                        ui.app.database.receivedPage(batch,null,FileHistory.BATCH_LIMIT);
+                matching.removeIf(entry->entry.time>selectedAt);
+            }catch(RuntimeException failure){matching=null;}
+            List<Entry> result=matching;
+            ui.runOnUiThread(()->{
+                if(!ui.isDestroyed() && !ui.isFinishing())selection.finishSelectAll(request,result);
+            });
+        });
+    }
     private void filter(Anchor keep){
         pendingAnchor=keep;updateChoices();
         today=LocalDate.now();
@@ -334,6 +366,8 @@ final class HistoryPage {
         summary.setVisibility(visible?View.VISIBLE:View.GONE);
     }
     private void updateSummary(boolean searching){
+        selection.available(direction!=2 && (receivedIds==null || receivedIds.length>0) &&
+                adapter.items.stream().anyMatch(item->item instanceof Entry entry && entry.receivedDownload()));
         boolean failure=!ui.app.historyError.isEmpty();
         summary.setTextColor(failure?WARNING:MUTED);
         String count=(more.getVisibility()==View.VISIBLE?"已显示 ":"共 ")+shown+" 条";
@@ -439,16 +473,24 @@ final class HistoryPage {
         });
     }
     void options(Entry file){
+        if(!file.sent){
+            List<String> actions=new ArrayList<>();
+            List<Runnable> run=new ArrayList<>();
+            actions.add("打开文件位置");run.add(()->ui.openReceivedLocation(false));
+            if(ui.canChooseReceivedLocation()){
+                actions.add("选择文件管理器");run.add(()->ui.openReceivedLocation(true));
+            }
+            if(file.receivedDownload()){
+                actions.add("删除文件");run.add(()->ReceiveSelection.confirm(ui,List.of(file),
+                        entries->ui.app.deleteReceivedFiles(entries,ids->{if(!ui.isDestroyed())filter(anchor());})));
+            }
+            new AlertDialog.Builder(ui).setTitle(file.name).setItems(actions.toArray(new String[0]),
+                    (dialog,index)->run.get(index).run()).setNegativeButton("关闭",null).show();
+            return;
+        }
         Lan target=ui.app.session;
-        boolean canDelete=!file.sent && "media".equals(file.uri.getAuthority()) &&
-                ContentResolver.SCHEME_CONTENT.equals(file.uri.getScheme());
         List<CharSequence> items=new ArrayList<>(Arrays.asList("打开","分享原文件",
                 target==null?"去连接电脑":"重新发送","文件详情","仅移除记录"));
-        if(canDelete){
-            SpannableString danger=new SpannableString("删除手机文件及记录");
-            danger.setSpan(new ForegroundColorSpan(WARNING),0,danger.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            items.add(danger);
-        }
         new AlertDialog.Builder(ui).setTitle(file.name).setItems(items.toArray(new CharSequence[0]),(dialog,index)->{
             switch(index){
                 case 0:ui.opener.open(file);break;
@@ -471,19 +513,14 @@ final class HistoryPage {
                         FileHistory.size(file.bytes)+"\n"+file.date().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))+
                         "\n"+(file.sent?"来源：手机选择的文件":"保存位置：下载/互传")+"\n"+availability.getOrDefault(file.uri,"");
                     new AlertDialog.Builder(ui).setTitle("文件详情").setMessage(details).setPositiveButton("关闭",null).show();break;
-                case 4:confirmRemoval(file,false);break;
-                case 5:if(canDelete)confirmRemoval(file,true);break;
+                case 4:confirmSentRemoval(file);break;
             }
         }).setNegativeButton("关闭",null).show();
     }
-    private void confirmRemoval(Entry file,boolean local){
-        String detail="「"+file.name+"」\n"+(local?
-                "下载/互传 · "+FileHistory.size(file.bytes)+"\n手机上的文件和这条记录都会被删除，电脑上的文件不受影响。此操作无法撤销。":
-                "只移除这条历史记录，手机和电脑上的文件都保留。");
-        AlertDialog confirm=new AlertDialog.Builder(ui).setTitle(local?"删除手机上的文件？":"仅移除这条记录？")
-            .setMessage(detail).setNegativeButton("取消",null)
-            .setPositiveButton(local?"删除手机文件":"仅移除记录",(d,w)->ui.app.forgetFile(file,local)).show();
-        confirm.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(local?WARNING:BLUE);
+    private void confirmSentRemoval(Entry file){
+        new AlertDialog.Builder(ui).setTitle("仅移除这条记录？")
+            .setMessage("「"+file.name+"」\n只移除这条历史记录，手机和电脑上的文件都保留。")
+            .setNegativeButton("取消",null).setPositiveButton("仅移除记录",(d,w)->ui.app.forgetSentFile(file)).show();
     }
     final class Rows extends BaseAdapter {
         final ArrayList<Object> items=new ArrayList<>();
@@ -516,6 +553,9 @@ final class HistoryPage {
                     (state.isEmpty()?"":"，"+state)+"，点击打开，长按管理");
             row.menu.setContentDescription("更多操作："+entry.name);
             row.menu.setOnClickListener(v->options(entry));
+            row.menu.setVisibility(selection.active()?View.GONE:View.VISIBLE);
+            selection.bind(row.check,entry);
+            if(selection.active())row.card.setContentDescription(entry.name+"，"+size);
             // A notification opens a list only, not a URI/descriptor or an installer.
             if(receivedIds==null)check(entry,null);
             return row.card;
@@ -525,6 +565,7 @@ final class HistoryPage {
         final LinearLayout card=ui.row(null);
         final TextView kind,name,detail,problem;
         final Button menu;
+        final CheckBox check;
         Row(){
             card.setTag(this);card.setMinimumHeight(ui.dp(76));card.setScreenReaderFocusable(true);
             card.setBackground(new android.graphics.drawable.RippleDrawable(
@@ -547,6 +588,8 @@ final class HistoryPage {
             // separate, independently named accessibility action on the trailing button.
             menu.setFocusable(false);menu.setFocusableInTouchMode(false);
             menu.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            check=new CheckBox(ui);check.setMinWidth(ui.dp(48));check.setMinHeight(ui.dp(48));
+            check.setFocusable(false);check.setVisibility(View.GONE);card.addView(check);
         }
     }
 }

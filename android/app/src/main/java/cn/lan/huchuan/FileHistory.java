@@ -43,6 +43,11 @@ final class FileHistory extends SQLiteOpenHelper {
         }
         LocalDateTime date(){return LocalDateTime.ofInstant(Instant.ofEpochMilli(time),ZoneId.systemDefault());}
         String direction(){return sent?"已发送":"已接收";}
+        boolean receivedDownload(){
+            List<String> parts=uri.getPathSegments();
+            return !sent && "content".equals(uri.getScheme()) && "media".equals(uri.getAuthority()) &&
+                    parts.size()==3 && "downloads".equals(parts.get(1)) && parts.get(2).matches("[0-9]+");
+        }
         boolean matches(int direction,int category,String keyword){
             return (direction==0 || direction==(sent?2:1)) && (category==0 || FileHistory.type(name)==category)
                     && name.toLowerCase(Locale.ROOT).contains(keyword.trim().toLowerCase(Locale.ROOT));
@@ -90,6 +95,22 @@ final class FileHistory extends SQLiteOpenHelper {
         return getWritableDatabase().insertWithOnConflict("files",null,values,SQLiteDatabase.CONFLICT_IGNORE);
     }
     void remove(long id){getWritableDatabase().delete("files","id=?",new String[]{Long.toString(id)});}
+    boolean containsReceived(Entry entry){
+        try(Cursor c=getReadableDatabase().query("files",new String[]{"id"},"id=? AND sent=0 AND uri=?",
+                new String[]{Long.toString(entry.id),entry.uri.toString()},null,null,null)){
+            return c.moveToFirst();
+        }
+    }
+    void removeReceived(Entry entry){
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            // A retry of an unacknowledged offer must not re-download a file the user deleted.
+            db.execSQL("UPDATE receipts SET published=2 WHERE uri=? AND published=1",new String[]{entry.uri.toString()});
+            db.delete("files","id=? AND sent=0 AND uri=?",new String[]{Long.toString(entry.id),entry.uri.toString()});
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
     boolean hasUri(Uri uri){
         try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM files WHERE uri=? LIMIT 1",new String[]{uri.toString()})){
             return c.moveToFirst();
@@ -166,6 +187,7 @@ final class FileHistory extends SQLiteOpenHelper {
                                                  new String[]{peer,id},null,null,null)){
             if(!c.moveToFirst())return false;
             if(c.getLong(1)!=size)throw new IllegalStateException("Receipt size changed");
+            if(c.getInt(2)==2)return true;
             uri=Uri.parse(c.getString(0));published=c.getInt(2)!=0;
         }
         // Unknown provider state is not absence: retry verification rather than re-downloading.

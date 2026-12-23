@@ -39,6 +39,9 @@ public class MainActivity extends Activity {
     ScrollView settingsScroll;
     Button failures,addFile,sendText,scanNow,manualNow,reconnect;
     private LinearLayout header,navigation,offline,notesSection,noteRows;
+    private LinearLayout recentHeader,homeTray;
+    ReceiveSelection homeSelection;
+    private List<FileHistory.Entry> selectionFeed;
     private TextView offlineTitle,offlineHint,historyNote;
     private Button allNotes,otherFailures;
     private boolean imeShown,expanded;
@@ -191,6 +194,10 @@ public class MainActivity extends Activity {
         pendingUi.save(state);
     }
     void navigate(int to){
+        if(page!=to){
+            if(page==0)homeSelection.close();
+            if(page==1)history.selection.close();
+        }
         page=to;root.requestFocus();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
         for(int i=0;i<3;i++){
@@ -204,6 +211,10 @@ public class MainActivity extends Activity {
         updateChrome();
         if(page==1)history.refresh();
         if(page==2)connectionSettings.renderAlerts();
+    }
+    @Override public void onBackPressed(){
+        if(page==0 && homeSelection.close() || page==1 && (history.selection.close() || history.exitReceived()))return;
+        super.onBackPressed();
     }
     private void updateChrome(){
         boolean editing=imeShown && page==0;
@@ -246,15 +257,19 @@ public class MainActivity extends Activity {
         noteRows=column(notesSection);
         allNotes=action(notesSection,"",()->{expanded=!expanded;renderNotes(app.notes);});tint(allNotes,BG,BLUE);
 
-        LinearLayout recent=row(work);gap(recent,8);groupTitle(recent,"本机最近文件");
-        Button historyButton=action(recent,"全部 ›",()->navigate(1));tint(historyButton,BG,BLUE);
+        recentHeader=row(work);gap(recentHeader,8);groupTitle(recentHeader,"本机最近文件");
+        Button historyButton=action(recentHeader,"全部 ›",()->navigate(1));tint(historyButton,BG,BLUE);
         historyButton.setContentDescription("查看全部历史文件");
         historyNote=label(work,"包含所有设备的收发记录",13);historyNote.setTextColor(MUTED);pad(historyNote,0,3);
         feed=column(work);feed.setBackground(shape(WHITE,16));gap(feed,6);
     }
     void buildHome(){
         buildWorkspace();
-        LinearLayout tray=column(home);tray.setBackgroundColor(WHITE);pad(tray,compact()?10:12,7);
+        homeSelection=new ReceiveSelection(this,recentHeader,home,this::redrawHomeSelection,
+                ()->homeSelection.finishSelectAll(homeSelection.beginSelectAll(),selectionFeed),
+                ids->{if(selectionFeed!=null)selectionFeed.removeIf(entry->ids.contains(entry.id));});
+        homeSelection.all.setContentDescription("全选首页最近收件");
+        LinearLayout tray=homeTray=column(home);tray.setBackgroundColor(WHITE);pad(tray,compact()?10:12,7);
         // One actionable line, never a nested scrolling tray. Concurrent failures remain accessible above.
         files=action(tray,"待发内容",()->pendingUi.review());
         failures=action(tray,"",this::showUploadFailures);tint(failures,ALERT_BG,ALERT);
@@ -369,6 +384,32 @@ public class MainActivity extends Activity {
     void downloads(){
         try{startActivity(new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS));}
         catch(ActivityNotFoundException|SecurityException e){Toast.makeText(this,"请用文件管理器打开 下载/互传",Toast.LENGTH_LONG).show();}
+    }
+    private static Intent receivedFolderIntent(){
+        String directory=Received.DIRECTORY.substring(0,Received.DIRECTORY.length()-1);
+        Uri folder=android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents","primary:"+directory);
+        return new Intent(Intent.ACTION_VIEW).setDataAndType(folder,android.provider.DocumentsContract.Document.MIME_TYPE_DIR);
+    }
+    boolean canChooseReceivedLocation(){
+        return !getPackageManager().queryIntentActivities(receivedFolderIntent(),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY).isEmpty();
+    }
+    void openReceivedLocation(boolean choose){
+        Intent folder=receivedFolderIntent();
+        var viewer=getPackageManager().resolveActivity(folder,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        boolean systemViewer=viewer!=null && viewer.activityInfo!=null && !"android".equals(viewer.activityInfo.packageName) &&
+                (viewer.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM)!=0;
+        if(choose || systemViewer){
+            try{
+                startActivity(choose?Intent.createChooser(folder,"选择文件管理器"):folder);
+                return;
+            }catch(ActivityNotFoundException|SecurityException unavailable){/* Fall back to the system file browser. */}
+        }
+        try{
+            Intent browse=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+                    .putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,folder.getData());
+            startActivity(browse);
+            toast("保存位置：下载/互传");
+        }catch(ActivityNotFoundException|SecurityException noBrowser){downloads();}
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
@@ -515,8 +556,15 @@ public class MainActivity extends Activity {
         allNotes.setVisibility(count>2?View.VISIBLE:View.GONE);
         allNotes.setText(expanded?"收起较早文字":"查看较早的 "+Math.max(0,count-2)+" 条文字");
     }
+    private void redrawHomeSelection(){
+        if(homeSelection.active() && selectionFeed==null)selectionFeed=new ArrayList<>(app.records);
+        if(!homeSelection.active())selectionFeed=null;
+        homeTray.setVisibility(homeSelection.active()?View.GONE:View.VISIBLE);
+        renderFiles(selectionFeed==null?app.records:selectionFeed);
+    }
     private void renderFiles(List<FileHistory.Entry> records){
         feed.removeAllViews();
+        homeSelection.available(records.stream().anyMatch(FileHistory.Entry::receivedDownload));
         if(records.isEmpty()){
             TextView empty=label(feed,"还没有文件。点「选文件」添加，核对后再发送。",14);
             empty.setTextColor(MUTED);pad(empty,14,16);return;
@@ -531,7 +579,14 @@ public class MainActivity extends Activity {
             String meta=file.direction()+" · "+FileHistory.TYPES[FileHistory.type(file.name)]+" · "+FileHistory.size(file.bytes);
             TextView details=label(info,meta,13);details.setTextColor(MUTED);pad(details,0,2);
             line.setContentDescription(file.name+"，"+meta+"，点按打开");line.setFocusable(true);
-            line.setOnClickListener(v->opener.open(file));line.setOnLongClickListener(v->{history.options(file);return true;});
+            line.setOnClickListener(v->{if(homeSelection.active())homeSelection.toggle(file);else opener.open(file);});
+            line.setOnLongClickListener(v->{if(!homeSelection.active())history.options(file);return true;});
+            if(homeSelection.active()){
+                line.setContentDescription(file.name+"，"+meta);
+                CheckBox check=new CheckBox(this);check.setMinWidth(dp(48));check.setMinHeight(dp(48));line.addView(check);
+                homeSelection.bind(check,file);
+                continue;
+            }
             Button more=action(line,"更多",()->history.options(file));tint(more,BG,BLUE);pad(more,8,6);
             more.setMinWidth(dp(48));more.setContentDescription("管理文件："+file.name);
             ((LinearLayout.LayoutParams)more.getLayoutParams()).leftMargin=dp(8);
@@ -544,7 +599,7 @@ public class MainActivity extends Activity {
             if(page==0)timeline.post(()->timeline.scrollTo(0,0));
         }
         if(previous!=notes){previous=notes;renderNotes(notes);}
-        if(previousFiles!=records){previousFiles=records;renderFiles(records);}
+        if(previousFiles!=records){previousFiles=records;renderFiles(selectionFeed==null?records:selectionFeed);}
         String problem=app.historyError;
         String subtitle=problem.isEmpty()?"包含所有设备的收发记录":problem;
         if(!TextUtils.equals(historyNote.getText(),subtitle))historyNote.setText(subtitle);

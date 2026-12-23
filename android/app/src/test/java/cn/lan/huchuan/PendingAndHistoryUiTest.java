@@ -184,11 +184,104 @@ public class PendingAndHistoryUiTest {
                 ListAdapter items=menu.getListView().getAdapter();
                 List<String> labels=new ArrayList<>();
                 for(int n=0;n<items.getCount();n++)labels.add(items.getItem(n).toString());
-                assertTrue(labels.contains("打开"));assertTrue(labels.contains("分享原文件"));
-                assertTrue(labels.contains("仅移除记录"));
-                assertEquals(i==1,labels.contains("删除手机文件及记录"));
+                assertEquals(i==1,labels.contains("打开文件位置"));
+                assertEquals(i==1,labels.contains("删除文件"));
+                assertEquals(i==2,labels.contains("打开"));
+                assertEquals(i==2,labels.contains("分享原文件"));
+                assertEquals(i==2,labels.contains("仅移除记录"));
+                assertEquals(i==2,labels.contains("文件详情"));
                 menu.dismiss();
             }
+        }
+    }
+
+    private class Downloads extends ContentProvider {
+        final Map<Uri,String> names=new LinkedHashMap<>();
+        final Set<Uri> moved=new HashSet<>();
+        final Set<Uri> deleted=new HashSet<>();
+        @Override public boolean onCreate(){return true;}
+        @Override public Cursor query(Uri uri,String[] columns,String s,String[] a,String o){
+            MatrixCursor cursor=new MatrixCursor(columns);
+            String name=names.get(uri);
+            if(name==null || deleted.contains(uri))return cursor;
+            Object[] values=new Object[columns.length];
+            for(int i=0;i<columns.length;i++){
+                switch(columns[i]){
+                    case "relative_path":values[i]=moved.contains(uri)?"Download/Other/":Received.DIRECTORY;break;
+                    case "_display_name":values[i]=name;break;
+                    case "is_pending":values[i]=0;break;
+                    case "_size":values[i]=21;break;
+                    default:throw new AssertionError(columns[i]);
+                }
+            }
+            cursor.addRow(values);return cursor;
+        }
+        @Override public int delete(Uri uri,String where,String[] args){
+            assertEquals(Received.DIRECTORY,args[0]);assertEquals(names.get(uri),args[1]);
+            assertEquals("21",args[2]);assertFalse(moved.contains(uri));
+            return deleted.add(uri)?1:0;
+        }
+        @Override public Uri insert(Uri uri,ContentValues values){throw new AssertionError();}
+        @Override public int update(Uri uri,ContentValues values,String s,String[] args){throw new AssertionError();}
+        @Override public String getType(Uri uri){return Received.APK;}
+        Uri add(int id,String name,boolean sent){
+            Uri uri=Uri.parse("content://media/external/downloads/"+id);
+            names.put(uri,name);app.database.add(uri,name,21,id,sent);return uri;
+        }
+    }
+
+    private Downloads downloads(){
+        Downloads provider=new Downloads();
+        ProviderInfo info=new ProviderInfo();info.authority="media";provider.attachInfo(app,info);
+        ShadowContentResolver.registerProviderInternal(info.authority,provider);
+        return provider;
+    }
+
+    @Test public void homeSelectAllKeepsOutgoingOlderAndNewArrivalsOutOfDelete()throws Exception{
+        Downloads files=downloads();
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();settle();
+            Uri old=files.add(1,"older.apk",false);
+            Set<Uri> recent=new HashSet<>();
+            for(int i=2;i<=8;i++)recent.add(files.add(i,"incoming-"+i+".apk",false));
+            Uri sent=files.add(9,"outgoing.apk",true);
+            app.records=app.database.recent(8);ui.render();
+            assertTrue(ui.homeSelection.manage.performClick());
+            assertTrue(ui.homeSelection.all.performClick());
+            Uri newest=files.add(10,"arrived-later.apk",false);
+            app.records=app.database.recent(8);ui.render();
+            assertTrue(ui.homeSelection.delete.performClick());
+            AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();
+            confirm.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();settle();
+            assertTrue(files.deleted.isEmpty());
+            assertTrue(ui.homeSelection.delete.performClick());
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();settle();
+            assertEquals(recent,files.deleted);
+            assertEquals(Set.of(old,sent,newest),new HashSet<>(app.database.list().stream().map(entry->entry.uri).toList()));
+            assertFalse(ui.homeSelection.active());
+        }
+    }
+
+    @Test public void historySelectAllCoversUnloadedApksAndKeepsFailedRecord()throws Exception{
+        Downloads files=downloads();
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();settle();
+            Set<Uri> willDelete=new HashSet<>();
+            for(int i=1;i<=63;i++)willDelete.add(files.add(i,"app-"+i+".apk",false));
+            Uri moved=files.add(64,"moved.apk",false);files.moved.add(moved);
+            Uri photo=files.add(65,"photo.png",false);
+            Uri sent=files.add(66,"outgoing.apk",true);
+            app.records=app.database.recent(8);ui.render();ui.navigate(1);settle();
+            assertTrue(ui.history.packages.performClick());settle();
+            assertTrue(ui.history.selection.manage.performClick());
+            assertTrue(ui.history.selection.all.performClick());settle();
+            assertTrue(ui.history.selection.delete.performClick());
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();settle();
+            assertEquals(willDelete,files.deleted);
+            assertEquals(Set.of(moved,photo,sent),new HashSet<>(app.database.list().stream().map(entry->entry.uri).toList()));
+            assertTrue(ui.history.selection.active());
         }
     }
 }

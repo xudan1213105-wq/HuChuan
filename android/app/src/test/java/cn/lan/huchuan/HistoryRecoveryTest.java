@@ -19,6 +19,19 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=35,manifest=Config.NONE,application=Transfers.class)
 public class HistoryRecoveryTest {
+    @Test public void deletedReceiptStillAcknowledgesRetryUntilComputerConfirms() {
+        Context app=RuntimeEnvironment.getApplication();
+        Uri uri=Uri.parse("content://media/external/downloads/77");
+        try(FileHistory db=new FileHistory(app)){
+            db.stageReceipt("pc","offer",uri,21);
+            db.publishReceipt("pc","offer","old.apk");
+            db.removeReceived(db.list().get(0));
+            assertTrue(db.list().isEmpty());
+            assertTrue(db.received(app.getContentResolver(),"pc","offer",21));
+            db.ackReceipt("pc","offer");
+            assertFalse(db.received(app.getContentResolver(),"pc","offer",21));
+        }
+    }
     private Transfers app;
     private final Uri uri=Uri.parse("content://media/external/downloads/55");
     @Before public void setup(){

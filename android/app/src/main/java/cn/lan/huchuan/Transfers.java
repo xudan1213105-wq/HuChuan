@@ -170,22 +170,54 @@ public class Transfers extends Application {
         catch(RuntimeException e){historyError="无法读取历史记录";}
         render();
     }
-    void forgetFile(FileHistory.Entry file,boolean deleteLocal){
+    void forgetSentFile(FileHistory.Entry file){
+        if(!file.sent)return;
         media.execute(()->{
             try {
-                if(deleteLocal){
-                    if(file.sent || !"media".equals(file.uri.getAuthority()) || getContentResolver().delete(file.uri,null,null)!=1){
-                        report("无法删除本地文件，记录已保留");return;
-                    }
-                }
                 database.remove(file.id);
-                if(file.sent && !database.hasUri(file.uri)){
+                if(!database.hasUri(file.uri)){
                     try{getContentResolver().releasePersistableUriPermission(file.uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
                 }
-                report(deleteLocal?"本地文件及记录已删除":"仅删除了记录");
+                report("仅删除了记录");
             }catch(RuntimeException e){report("删除失败，请刷新后重试");}
             publishHistory();
         });
+    }
+    void deleteReceivedFiles(List<FileHistory.Entry> selected,java.util.function.Consumer<Set<Long>> completed){
+        List<FileHistory.Entry> snapshot=new ArrayList<>(selected);
+        media.execute(()->{
+            Set<Long> deleted=new HashSet<>();
+            long bytes=0;
+            for(FileHistory.Entry file:snapshot){
+                if(deleted.contains(file.id))continue;
+                try{
+                    if(!file.receivedDownload() || !database.containsReceived(file))continue;
+                    long size=deleteReceivedDownload(file);
+                    if(size<0)continue;
+                    database.removeReceived(file);
+                    deleted.add(file.id);
+                    bytes+=size;
+                }catch(RuntimeException failed){/* Keep failed rows available for retry. */}
+            }
+            int failed=snapshot.size()-deleted.size();
+            report("已删除 "+deleted.size()+" 项 · "+FileHistory.size(bytes)+(failed==0?"":"，"+failed+" 项未删除，记录已保留"));
+            publishHistory();
+            main.post(()->completed.accept(deleted));
+        });
+    }
+    private long deleteReceivedDownload(FileHistory.Entry file){
+        ContentResolver resolver=getContentResolver();
+        String name=MediaStore.MediaColumns.DISPLAY_NAME,path=MediaStore.MediaColumns.RELATIVE_PATH;
+        String pending=MediaStore.MediaColumns.IS_PENDING,size=MediaStore.MediaColumns.SIZE;
+        String where=path+"=? AND "+name+"=? AND "+pending+"=0 AND "+size+"=?";
+        long actual;
+        try(Cursor row=resolver.query(file.uri,new String[]{path,name,pending,size},null,null,null)){
+            if(row==null || !row.moveToFirst() || !Received.DIRECTORY.equals(row.getString(0)) ||
+                    !file.name.equals(row.getString(1)) || row.isNull(2) || row.getInt(2)!=0)return -1;
+            actual=row.isNull(3)?-1:row.getLong(3);
+        }
+        if(actual<0 || file.bytes>=0 && actual!=file.bytes)return -1;
+        return resolver.delete(file.uri,where,new String[]{Received.DIRECTORY,file.name,Long.toString(actual)})==1?actual:-1;
     }
     void report(String text){main.post(()->{if(screen!=null)screen.toast(text);});}
     void record(Uri uri,String name,long bytes,boolean sent){
