@@ -2,6 +2,8 @@
 
 Windows x64 + 安卓原生 App（Android 10 及以上）或手机浏览器。文件直接在当前局域网传输，不经过 QQ，不需要账号。网页、图标和二维码都在本机生成或提供。
 
+![互传 1.7.0 Windows 主界面，已遮住配对信息](docs/windows-screenshot.png)
+
 ## 从源码构建
 
 - **Windows**。安装 .NET 8 SDK 和 PowerShell 7，在仓库根目录运行 `pwsh -File build.ps1`。测试通过后生成 `out/v1.7/HuChuan.exe`，双击即可打开。手机浏览器使用 Windows 端提供的网页，无需额外构建。
