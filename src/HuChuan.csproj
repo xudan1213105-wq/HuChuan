@@ -9,7 +9,7 @@
     <AssemblyName>HuChuan</AssemblyName>
     <RootNamespace>HuChuan</RootNamespace>
     <Product>互传</Product>
-    <Version>1.7.0</Version>
+    <Version>1.7.1</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <PublishSingleFile Condition="'$(RuntimeIdentifier)' != ''">true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

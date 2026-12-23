@@ -78,6 +78,49 @@ public sealed class TrustedDropTests : IDisposable
     }
 
     [Fact]
+    public void PendingSelectionCanBeSentWithOneClickToTheRememberedPhone()
+    {
+        var phone = PairPhone();
+        _session.Reset();
+        var origin = _session.View();
+        Assert.NotNull(origin.TrustedPhoneBinding);
+        Assert.Equal(401, _session.AddBatch([FileAt("selected.txt")], origin.Target, out _, out _,
+            keepPending: true, intendedPhone: origin.TrustedPhoneBinding));
+        var draft = Assert.Single(_session.Lists().Sent);
+        Assert.Equal("待确认", draft.State);
+
+        var ticket = phone.Return();
+        Assert.Empty(Poll(ticket));
+        var target = _session.View();
+        Assert.True(target.CanSendPendingDirectly);
+        Assert.Equal(204, _session.PublishPending(target.Key, [draft.Id], requireBoundPhone: true));
+        Assert.Equal("selected.txt", Assert.Single(Poll(ticket)).Name);
+    }
+
+    [Fact]
+    public void PendingSelectionRequiresRecipientConfirmationAfterPairingAnotherPhone()
+    {
+        var originalPhone = PairPhone();
+        _session.Reset();
+        var origin = _session.View();
+        _session.AddBatch([FileAt("selected.txt")], origin.Target, out _, out _,
+            keepPending: true, intendedPhone: origin.TrustedPhoneBinding);
+        var draft = Assert.Single(_session.Lists().Sent);
+        originalPhone.Return();
+        var originalTarget = _session.View();
+        Assert.True(originalTarget.CanSendPendingDirectly);
+
+        _session.Reset(cancelDrops: true);
+        var otherPhone = PairPhone();
+        var target = _session.View();
+        Assert.False(target.CanSendPendingDirectly);
+        Assert.Equal(409, _session.PublishPending(originalTarget.Key, [draft.Id], requireBoundPhone: true));
+        Assert.Equal(409, _session.PublishPending(target.Key, [draft.Id], requireBoundPhone: true));
+        Assert.Empty(Poll(otherPhone.Ticket));
+        Assert.Equal(204, _session.PublishPending(target.Key, [draft.Id]));
+    }
+
+    [Fact]
     public void ReturningPhonePollWithCachedVersionActivatesOfflineDrop()
     {
         var phone = PairPhone();

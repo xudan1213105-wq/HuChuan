@@ -10,6 +10,8 @@ internal sealed record SessionView(string Key, string Pin, string? Peer, bool Pr
     public string? Target => Peer == null ? null : Key;
     // Captured at drag entry, never derived from a device name, address or pairing code.
     internal Guid? DropBinding { get; init; }
+    internal Guid? TrustedPhoneBinding { get; init; }
+    internal bool CanSendPendingDirectly { get; init; }
 }
 internal sealed record TransferView(string Id, string Name, long Size, long Done, string State, string Path);
 internal sealed record Offer(string Id, string Path, string Name, long Size, DateTime Modified, byte[]? Png = null)
@@ -77,7 +79,7 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
     private readonly Dictionary<string, TransferView> _sent = new();
     // A drop may target a remembered phone automatically. Without trust, only
     // the exact batch approved with "连接即发送" can go to the first pairing.
-    private sealed record Draft(Offer File, Guid? Binding);
+    private sealed record Draft(Offer File, Guid? Binding, Guid? IntendedPhone = null);
     private readonly Dictionary<string, Draft> _pending = new();
     private Guid _dropBinding = Guid.NewGuid();
     private void CancelAutoDropsLocked() => _dropBinding = Guid.NewGuid();
@@ -182,9 +184,12 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
         {
             CheckExpiry();
             bool present = _peer != null && ((_clock.GetUtcNow() - _lastSeen).TotalSeconds < 12 || HasCurrentTransfer());
+            Guid? rememberedPhone = trust.Remembered && (_peer == null || trustedSession) ? _dropBinding : null;
             return new(_key, _pin, _peer, present, _active.Count, _expires)
             {
-                DropBinding = !present && trust.Remembered && (_peer == null || trustedSession) ? _dropBinding : null
+                DropBinding = present ? null : rememberedPhone,
+                TrustedPhoneBinding = paused ? null : rememberedPhone,
+                CanSendPendingDirectly = present && PendingBoundToCurrentPhone()
             };
         }
     }
@@ -314,14 +319,16 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
         _sent.Add(item.Id, new(item.Id, item.Name, item.Size, 0, "待下载", item.Path));
     }
 
-    public int AddBatch(IEnumerable<string> paths, string? expectedKey, out int added, out int skipped, bool keepPending = false) =>
-        AddFiles(paths, expectedKey, null, keepPending, out added, out skipped);
+    public int AddBatch(IEnumerable<string> paths, string? expectedKey, out int added, out int skipped,
+        bool keepPending = false, Guid? intendedPhone = null) =>
+        AddFiles(paths, expectedKey, null, keepPending, out added, out skipped, intendedPhone: intendedPhone);
 
     public int AddDrop(IEnumerable<string> paths, SessionView origin, out int added, out int skipped) =>
-        AddFiles(paths, origin.Present ? origin.Target : null, origin.DropBinding, true, out added, out skipped, drop: true);
+        AddFiles(paths, origin.Present ? origin.Target : null, origin.DropBinding, true, out added, out skipped,
+            drop: true, intendedPhone: origin.TrustedPhoneBinding);
 
     private int AddFiles(IEnumerable<string> paths, string? expectedKey, Guid? binding, bool keepPending,
-        out int added, out int skipped, bool drop = false)
+        out int added, out int skipped, bool drop = false, Guid? intendedPhone = null)
     {
         // Inspect outside the session lock; commit the whole selection to just one recipient.
         var prepared = new List<Offer>();
@@ -362,7 +369,7 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
                 if (status != 204)
                 {
                     if (draft != null || _offers.Count + _pending.Count >= 500) continue;
-                    _pending.Add(item.Id, new(item, status == 202 ? binding : null));
+                    _pending.Add(item.Id, new(item, status == 202 ? binding : null, intendedPhone));
                 }
                 else
                 {
@@ -391,6 +398,9 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
 
     private Offer[] ManualFiles() => _pending.Values.Where(x => !WaitingForPhone(x)).Select(x => x.File).ToArray();
 
+    private bool PendingBoundToCurrentPhone() => trustedSession && trust.Remembered && !paused &&
+        _pending.Values.Where(x => !WaitingForPhone(x)).All(x => x.IntendedPhone == _dropBinding);
+
     public bool SendWhenConnected(SessionView expected, string[] ids)
     {
         lock (_gate)
@@ -416,15 +426,16 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
         }
     }
 
-    public int PublishPending(string expectedKey, string[] ids)
+    public int PublishPending(string expectedKey, string[] ids, bool requireBoundPhone = false)
     {
         lock (_gate)
         {
             CheckExpiry();
             if (_cookie == null) return 401;
-            // A modal dialog pumps messages: neither recipient nor selection may have changed.
+            // A rendered button or dialog may name a recipient or batch that has since changed.
             var manual = ManualFiles();
-            if (_key != expectedKey || ids.Length == 0 || !manual.Select(x => x.Id).SequenceEqual(ids)) return 409;
+            if (_key != expectedKey || ids.Length == 0 || !manual.Select(x => x.Id).SequenceEqual(ids) ||
+                requireBoundPhone && !PendingBoundToCurrentPhone()) return 409;
             PublishDraftsLocked(manual);
             return 204;
         }

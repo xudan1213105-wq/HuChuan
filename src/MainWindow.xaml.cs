@@ -248,7 +248,8 @@ public partial class MainWindow : Window
             "拖入后可点「连接即发送」";
         SendPending.Visibility = sending && manual.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
         SendPending.Content = view.Present ? "确认发送" : "连接即发送";
-        SendPending.ToolTip = view.Present ? "核对设备后发送待确认文件" :
+        SendPending.ToolTip = view.CanSendPendingDirectly ? "发送待确认文件，原手机会自动接收" :
+            view.Present ? "核对设备后发送待确认文件" :
             view.DropBinding != null ? "仅在原手机重连后发送待确认文件" :
             paired ? "当前设备返回后即可下载待确认文件" : "下一台成功配对的手机或浏览器将收到本批待确认文件";
         _pendingAction = (view, manual);
@@ -373,7 +374,8 @@ public partial class MainWindow : Window
     {
         int added, skipped;
         int status = drop ? _session.AddDrop(paths, target, out added, out skipped)
-            : _session.AddBatch(paths, target.Target, out added, out skipped, keepPending: true);
+            : _session.AddBatch(paths, target.Target, out added, out skipped, keepPending: true,
+                intendedPhone: target.TrustedPhoneBinding);
         SentTab.IsChecked = true;
         Render();
         if (_rows.Count != 0) Rows.ScrollIntoView(_rows[^1]);
@@ -407,8 +409,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            if (!ConfirmDestination($"将列表中 {ids.Length} 个待确认文件发送到 {target.Peer}？")) return;
-            success = _session.PublishPending(target.Key, ids) == 204;
+            if (!target.CanSendPendingDirectly &&
+                !ConfirmDestination($"将列表中 {ids.Length} 个待确认文件发送到 {target.Peer}？")) return;
+            success = _session.PublishPending(target.Key, ids, requireBoundPhone: target.CanSendPendingDirectly) == 204;
             message = $"已加入发送列表，共 {ids.Length} 个文件";
         }
         Render();

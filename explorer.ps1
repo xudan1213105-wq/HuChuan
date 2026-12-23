@@ -48,7 +48,7 @@ if ($Executable -notmatch '^[a-zA-Z]:[\\/][^:"%\x00-\x1f]+$') {
 }
 $file=Get-Item -LiteralPath $Executable
 if ($file -isnot [System.IO.FileInfo] -or $file.Length -le 0 -or
-    $file.Name -notmatch '^HuChuan(?:-[0-9]+\.[0-9]+\.[0-9]+)?\.exe$' -or
+    $file.Name -notmatch '^HuChuan(?:-[0-9]+\.[0-9]+\.[0-9]+(?:-Windows-x64)?)?\.exe$' -or
     $file.VersionInfo.OriginalFilename -ne 'HuChuan.dll' -or $file.VersionInfo.ProductName -ne '互传') {
     throw '目标不是互传发布程序。'
 }

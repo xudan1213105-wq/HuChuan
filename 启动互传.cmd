@@ -1,7 +1,8 @@
 @echo off
-cd /d "%~dp0"
-if exist "out\hu-chuan-candidate-1.7.0\HuChuan-1.7.0.exe" (
-  start "" "out\hu-chuan-candidate-1.7.0\HuChuan-1.7.0.exe"
-) else (
-  start "" "out\v1.7\HuChuan.exe"
+setlocal
+set "exe=%~dp0out\v1.7.1\HuChuan.exe"
+if not exist "%exe%" (
+  echo Run build.ps1 first.
+  exit /b 1
 )
+start "" "%exe%"
