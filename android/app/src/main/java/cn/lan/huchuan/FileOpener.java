@@ -3,6 +3,7 @@ package cn.lan.huchuan;
 import android.app.AlertDialog;
 import android.content.*;
 import android.graphics.*;
+import android.graphics.text.LineBreaker;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -168,7 +169,7 @@ final class FileOpener {
         body.setBackground(ui.shape(BG,12));body.setTextColor(visible.isEmpty()?MUTED:INK);
         body.setTextSize(plain?16:14);
         if(!plain)body.setTypeface(Typeface.MONOSPACE);
-        body.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+        body.setBreakStrategy(LineBreaker.BREAK_STRATEGY_SIMPLE);
         body.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
         body.setLineSpacing(ui.dp(2),1.12f);body.setTextIsSelectable(!visible.isEmpty());
         body.setText(visible.isEmpty()?"文件为空":visible);
