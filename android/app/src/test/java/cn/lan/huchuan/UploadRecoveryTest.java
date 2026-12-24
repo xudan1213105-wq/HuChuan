@@ -308,7 +308,7 @@ public class UploadRecoveryTest {
         failHistory();
         oneFailure(200);
         String id=app.uploadFailures.get(0).id;
-        app.session=null;
+        app.session=null;app.paused=true;
         app.retryUpload(id);drain();
         assertEquals(1,app.uploadFailures.size());
         assertTrue(app.uploadFailures.get(0).recordOnly);
