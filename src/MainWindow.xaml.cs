@@ -75,6 +75,7 @@ public partial class MainWindow : Window
         _timer.Start();
         NetworkChange.NetworkAddressChanged += OnNetworkChange;
         _ = StartNetwork();
+        if (!background && _prefs.SaveBlocked) Notify("设置读取失败，暂用默认设置；已保护原文件");
     }
 
     private static bool StartupError(Exception e) =>
@@ -448,6 +449,11 @@ public partial class MainWindow : Window
     }
     private bool SavePreferences()
     {
+        if (_prefs.SaveBlocked)
+        {
+            Notify("设置读取失败，原文件未被覆盖；修改仅本次有效，请检查原设置后重启");
+            return false;
+        }
         try { _prefs.Save(); return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Notify("设置保存失败，本次运行仍然有效"); return false; }
     }
@@ -475,6 +481,7 @@ public partial class MainWindow : Window
         if (!App.LocalTest) RefreshLoginStartup();
         Show(); WindowState = WindowState.Normal; Activate();
         _tray.Visible = false;
+        if (_prefs.SaveBlocked) Notify("设置读取失败，已保护原文件；修改仅本次有效");
     }
     private void Tray(object sender, RoutedEventArgs e) => HideToTray();
     private void HideToTray()

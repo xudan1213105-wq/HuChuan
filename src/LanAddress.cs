@@ -54,24 +54,49 @@ internal sealed record LanAddress(string Adapter, IPAddress Address, int Prefix)
 internal sealed class Preferences
 {
     private static string PathName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HuChuan", "settings.json");
+    private string _pathName = PathName;
+    private bool _overwriteExisting;
+    internal bool SaveBlocked { get; private set; }
     public string Folder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "互传");
     public string? Adapter { get; set; }
 
-    public static Preferences Load()
+    public static Preferences Load() => Load(PathName);
+
+    internal static Preferences Load(string path)
     {
         try
         {
-            var saved = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(PathName));
-            if (saved != null && !string.IsNullOrWhiteSpace(saved.Folder) && Path.IsPathFullyQualified(saved.Folder)) return saved;
+            var saved = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path));
+            if (saved != null && !string.IsNullOrWhiteSpace(saved.Folder) && Path.IsPathFullyQualified(saved.Folder))
+            {
+                saved._pathName = path;
+                saved._overwriteExisting = true;
+                return saved;
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { }
-        return new();
+        catch (FileNotFoundException) { return new() { _pathName = path }; }
+        catch (DirectoryNotFoundException) { return new() { _pathName = path }; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or System.Security.SecurityException) { }
+        // Defaults are usable for this run, but must not overwrite unread or invalid data.
+        return new() { _pathName = path, SaveBlocked = true };
     }
 
     public void Save()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(PathName)!);
-        File.WriteAllText(PathName + ".tmp", JsonSerializer.Serialize(this));
-        File.Move(PathName + ".tmp", PathName, true);
+        if (SaveBlocked) throw new IOException("Settings were not loaded successfully.");
+        Directory.CreateDirectory(Path.GetDirectoryName(_pathName)!);
+        string temporary = _pathName + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(this));
+            // A first-run file may have appeared after Load. Never replace that unseen file.
+            File.Move(temporary, _pathName, _overwriteExisting);
+            _overwriteExisting = true;
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 }
