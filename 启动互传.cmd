@@ -1,6 +1,6 @@
 @echo off
 setlocal
-set "exe=%~dp0out\v1.7.1\HuChuan.exe"
+set "exe=%~dp0out\v1.7.2\HuChuan.exe"
 if not exist "%exe%" (
   echo Run build.ps1 first.
   exit /b 1
