@@ -431,7 +431,7 @@ final class HistoryPage {
             }
             ui.runOnUiThread(()->{
                 if(request!=searchToken || ui.isDestroyed() || ui.isFinishing())return;
-                if(fallback){receivedIds=new long[0];updateMode();}
+                if(fallback){selection.close();receivedIds=new long[0];updateMode();}
                 if(cursor==null){adapter.items.clear();tail=null;shown=0;}
                 for(int i=0;i<Math.min(limit,page.size());i++)append(page.get(i));
                 more.setEnabled(true);more.setText("加载更多");

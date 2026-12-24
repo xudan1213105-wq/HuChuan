@@ -23,13 +23,13 @@ final class ReceiveSelection {
     private final LinearLayout bar;
     final Button manage,all,delete;
     private final TextView count;
-    private boolean active,loading,deleting;
+    private boolean active,loading,deleting,hasReceived;
     private int request;
 
     ReceiveSelection(MainActivity ui,LinearLayout top,LinearLayout bottom,Runnable redraw,
                      Runnable selectAll,Consumer<Set<Long>> removed){
         this.ui=ui;this.redraw=redraw;this.removed=removed;
-        manage=ui.action(top,"管理",()->{if(!close()){active=true;update();}});
+        manage=ui.action(top,"管理",()->{if(!deleting && !close()){active=true;update();}});
         ui.tint(manage,BG,BLUE);
         bar=ui.row(bottom);ui.pad(bar,10,4);bar.setBackground(ui.shape(WHITE,12));
         count=ui.label(bar,"",13);ui.flex(count);
@@ -41,9 +41,14 @@ final class ReceiveSelection {
     }
 
     boolean active(){return active;}
-    void available(boolean hasReceived){manage.setEnabled(!deleting && (active || hasReceived));}
+    void available(boolean hasReceived){
+        this.hasReceived=hasReceived;
+        manage.setEnabled(!deleting && (active || hasReceived));
+    }
     boolean close(){
-        if(!active || deleting)return false;
+        // Scope/navigation changes abandon the old selection, not the already confirmed delete.
+        // Keep deleting set until the I/O callback, so a new selection cannot start prematurely.
+        if(!active)return false;
         request++;active=false;loading=false;selected.clear();update();return true;
     }
 
@@ -75,9 +80,10 @@ final class ReceiveSelection {
 
     private void update(){
         manage.setText(active?"完成":"管理");
-        bar.setVisibility(active?View.VISIBLE:View.GONE);
-        all.setEnabled(!loading && !deleting);
-        delete.setEnabled(!loading && !deleting && !selected.isEmpty());
+        available(hasReceived);
+        bar.setVisibility(active || deleting?View.VISIBLE:View.GONE);
+        all.setEnabled(active && !loading && !deleting);
+        delete.setEnabled(active && !loading && !deleting && !selected.isEmpty());
         long bytes=0;for(var entry:selected.values())if(entry.bytes>=0)bytes+=entry.bytes;
         count.setText(deleting?"正在删除…":loading?"正在选择…":"已选 "+selected.size()+" 项"+
                 (bytes==0?"":" · "+FileHistory.size(bytes)));
@@ -85,8 +91,11 @@ final class ReceiveSelection {
     }
 
     private void deleteSelected(){
-        if(selected.isEmpty() || deleting)return;
+        if(!active || selected.isEmpty() || loading || deleting)return;
+        int confirmedScope=request;
         confirm(ui,new ArrayList<>(selected.values()),entries->{
+            // Ignore a confirmation from a selection that was closed or replaced while the dialog was open.
+            if(!active || loading || deleting || confirmedScope!=request)return;
             deleting=true;update();
             ui.app.deleteReceivedFiles(entries,ids->{
                 if(ui.isDestroyed() || ui.isFinishing())return;

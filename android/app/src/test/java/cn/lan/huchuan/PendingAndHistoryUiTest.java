@@ -284,4 +284,69 @@ public class PendingAndHistoryUiTest {
             assertTrue(ui.history.selection.active());
         }
     }
+
+    @Test public void historyFilterChangeDuringDeleteDiscardsOldFailedSelection()throws Exception{
+        Downloads files=downloads();
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();settle();
+            Uri success=files.add(1,"delete-ok.apk",false);
+            Uri moved=files.add(2,"delete-moved.apk",false);files.moved.add(moved);
+            Uri unrelated=files.add(3,"unrelated.apk",false);
+            app.records=app.database.recent(8);ui.render();ui.navigate(1);settle();
+            HistoryPage history=ui.history;
+            history.query.setText("delete-");settle();
+            assertTrue(history.selection.manage.performClick());
+            assertTrue(history.selection.all.performClick());settle();
+            assertTrue(history.selection.delete.isEnabled());
+
+            // Keep the confirmed deletion in its queue while the visible search scope changes.
+            CountDownLatch resume=new CountDownLatch(1);
+            app.media.execute(()->{try{resume.await();}catch(InterruptedException e){Thread.currentThread().interrupt();}});
+            try{
+                assertTrue(history.selection.delete.performClick());
+                ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                shadowOf(Looper.getMainLooper()).idle();
+                assertFalse(history.selection.manage.isEnabled());
+                history.query.setText("unrelated");
+                assertFalse(history.selection.active());
+                assertFalse(history.selection.manage.isEnabled());
+                assertFalse(history.selection.delete.isEnabled());
+            }finally{resume.countDown();}
+            settle();
+            assertEquals(Collections.singleton(success),files.deleted);
+            assertEquals(Set.of(moved,unrelated),new HashSet<>(app.database.list().stream().map(entry->entry.uri).toList()));
+            assertFalse(history.selection.active());
+            assertTrue(history.selection.manage.isEnabled());
+            assertTrue(history.selection.manage.performClick());
+            assertFalse(history.selection.delete.isEnabled());
+            // Re-entering management in the new filter must not carry the failed old record.
+            assertTrue(history.selection.all.performClick());settle();
+            assertTrue(history.selection.delete.performClick());
+            ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();settle();
+            assertEquals(Set.of(success,unrelated),files.deleted);
+            assertEquals(Collections.singleton(moved),new HashSet<>(app.database.list().stream().map(entry->entry.uri).toList()));
+        }
+    }
+
+    @Test public void staleDeleteConfirmationCannotApplyAfterHistoryScopeChanges()throws Exception{
+        Downloads files=downloads();
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();settle();
+            Uri first=files.add(1,"first.apk",false),second=files.add(2,"second.apk",false);
+            app.records=app.database.recent(8);ui.render();ui.navigate(1);settle();
+            HistoryPage history=ui.history;
+            history.query.setText("first");settle();
+            assertTrue(history.selection.manage.performClick());
+            assertTrue(history.selection.all.performClick());settle();
+            assertTrue(history.selection.delete.performClick());
+            AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();
+            history.query.setText("second");
+            assertFalse(history.selection.active());
+            confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();settle();
+            assertTrue(files.deleted.isEmpty());
+            assertEquals(Set.of(first,second),new HashSet<>(app.database.list().stream().map(entry->entry.uri).toList()));
+        }
+    }
 }
