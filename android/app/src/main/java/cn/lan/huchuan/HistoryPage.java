@@ -481,7 +481,7 @@ final class HistoryPage {
                 actions.add("选择文件管理器");run.add(()->ui.openReceivedLocation(true));
             }
             if(file.receivedDownload()){
-                actions.add("删除文件");run.add(()->ReceiveSelection.confirm(ui,List.of(file),
+                actions.add("删除文件");run.add(()->ReceiveSelection.confirm(ui,Collections.singletonList(file),
                         entries->ui.app.deleteReceivedFiles(entries,ids->{if(!ui.isDestroyed())filter(anchor());})));
             }
             new AlertDialog.Builder(ui).setTitle(file.name).setItems(actions.toArray(new String[0]),
