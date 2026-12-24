@@ -101,6 +101,18 @@ final class FileHistory extends SQLiteOpenHelper {
             return c.moveToFirst();
         }
     }
+    void markReceivedDeletion(Entry entry){
+        // Persist the user's deletion decision before removing media. Even if history cleanup
+        // fails afterward, an unacknowledged published offer must not restore the deleted file.
+        getWritableDatabase().execSQL("UPDATE receipts SET published=2 WHERE uri=? AND published=1",
+                new String[]{entry.uri.toString()});
+    }
+    void finishReceivedDeletion(Entry entry){
+        // Receipts were marked before deleting the original media. A later retry must not
+        // mark receipts belonging to a replacement file that happens to reuse this URI.
+        getWritableDatabase().delete("files","id=? AND sent=0 AND uri=?",
+                new String[]{Long.toString(entry.id),entry.uri.toString()});
+    }
     void removeReceived(Entry entry){
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();

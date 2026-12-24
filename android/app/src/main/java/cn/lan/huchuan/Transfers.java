@@ -183,26 +183,71 @@ public class Transfers extends Application {
             publishHistory();
         });
     }
+    // A positive MediaStore deletion and its history transaction are separate operations.
+    // Keep proof tied to the exact history row so retry never deletes a reused media URI.
+    private final Map<Long,String> pendingDeletedHistory=new HashMap<>();
+    private SharedPreferences deletionProofs(){return getSharedPreferences("receivedDeletionProofs",0);}
+    private static String deletionProof(FileHistory.Entry file){
+        return file.time+"\n"+file.bytes+"\n"+file.uri+"\n"+file.name;
+    }
+    private boolean mediaAlreadyDeleted(FileHistory.Entry file){
+        String proof=deletionProof(file);
+        if(proof.equals(pendingDeletedHistory.get(file.id)))return true;
+        try{return proof.equals(deletionProofs().getString(Long.toString(file.id),null));}
+        catch(RuntimeException ignored){return false;}
+    }
+    private void rememberMediaDeletion(FileHistory.Entry file){
+        String proof=deletionProof(file);
+        pendingDeletedHistory.put(file.id,proof);
+        // A separate private store normally survives history DB failures and process restarts.
+        // If its write fails too, retain the positive result in memory for this session.
+        try{deletionProofs().edit().putString(Long.toString(file.id),proof).commit();}
+        catch(RuntimeException ignored){}
+    }
+    private void forgetMediaDeletion(FileHistory.Entry file){
+        pendingDeletedHistory.remove(file.id);
+        try{deletionProofs().edit().remove(Long.toString(file.id)).commit();}
+        catch(RuntimeException ignored){}
+    }
     void deleteReceivedFiles(List<FileHistory.Entry> selected,java.util.function.Consumer<Set<Long>> completed){
         List<FileHistory.Entry> snapshot=new ArrayList<>(selected);
         media.execute(()->{
-            Set<Long> deleted=new HashSet<>();
+            Set<Long> seen=new HashSet<>(),cleaned=new HashSet<>();
             long bytes=0;
+            int removed=0,recovered=0,pending=0;
             for(FileHistory.Entry file:snapshot){
-                if(deleted.contains(file.id))continue;
+                if(!seen.add(file.id))continue;
+                boolean fileDeleted=false;
                 try{
-                    if(!file.receivedDownload() || !database.containsReceived(file))continue;
-                    long size=deleteReceivedDownload(file);
-                    if(size<0)continue;
-                    database.removeReceived(file);
-                    deleted.add(file.id);
-                    bytes+=size;
-                }catch(RuntimeException failed){/* Keep failed rows available for retry. */}
+                    if(!file.receivedDownload())continue;
+                    boolean retry=mediaAlreadyDeleted(file);
+                    fileDeleted=retry;
+                    if(!database.containsReceived(file)){
+                        if(retry){forgetMediaDeletion(file);cleaned.add(file.id);recovered++;}
+                        continue;
+                    }
+                    if(!retry){
+                        long size=deleteReceivedDownload(file);
+                        if(size<0)continue;
+                        fileDeleted=true;removed++;bytes+=size;
+                        rememberMediaDeletion(file);
+                    }
+                    database.finishReceivedDeletion(file);
+                    cleaned.add(file.id);
+                    forgetMediaDeletion(file);
+                    if(retry)recovered++;
+                }catch(RuntimeException failed){
+                    if(fileDeleted)pending++;
+                }
             }
-            int failed=snapshot.size()-deleted.size();
-            report("已删除 "+deleted.size()+" 项 · "+FileHistory.size(bytes)+(failed==0?"":"，"+failed+" 项未删除，记录已保留"));
+            int failed=seen.size()-cleaned.size()-pending;
+            String summary="已删除文件 "+removed+" 项 · "+FileHistory.size(bytes);
+            if(recovered>0)summary+="，补清历史 "+recovered+" 项";
+            if(pending>0)summary+="，"+pending+" 项文件已删除，历史清理失败，请重试";
+            if(failed>0)summary+="，"+failed+" 项未删除，记录已保留";
+            report(summary);
             publishHistory();
-            main.post(()->completed.accept(deleted));
+            main.post(()->completed.accept(cleaned));
         });
     }
     private long deleteReceivedDownload(FileHistory.Entry file){
@@ -217,6 +262,8 @@ public class Transfers extends Application {
             actual=row.isNull(3)?-1:row.getLong(3);
         }
         if(actual<0 || file.bytes>=0 && actual!=file.bytes)return -1;
+        // Once the user has requested deletion of this verified file, never restore a pending offer.
+        database.markReceivedDeletion(file);
         return resolver.delete(file.uri,where,new String[]{Received.DIRECTORY,file.name,Long.toString(actual)})==1?actual:-1;
     }
     void report(String text){main.post(()->{if(screen!=null)screen.toast(text);});}
