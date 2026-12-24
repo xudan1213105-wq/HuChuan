@@ -88,6 +88,7 @@ final class ReceiveSelection {
         count.setText(deleting?"正在删除…":loading?"正在选择…":"已选 "+selected.size()+" 项"+
                 (bytes==0?"":" · "+FileHistory.size(bytes)));
         redraw.run();
+        ui.updateBackHandling();
     }
 
     private void deleteSelected(){

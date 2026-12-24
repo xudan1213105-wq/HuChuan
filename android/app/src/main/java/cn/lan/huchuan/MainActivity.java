@@ -11,11 +11,13 @@ import android.view.accessibility.AccessibilityManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import android.text.TextUtils;
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
 import org.json.*;
 import java.util.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity {
     static final int INK=0xff172844, MUTED=0xff586984, BLUE=0xff2459dc, PALE=0xffe8efff, BG=0xfff4f7fc, WHITE=Color.WHITE;
     Transfers app;
     LinearLayout root,home,feed,pair,tools,settings;
@@ -46,6 +48,20 @@ public class MainActivity extends Activity {
     private Button allNotes,otherFailures;
     private boolean imeShown,expanded;
     private Lan shownPeer;
+    private final OnBackPressedCallback localBack=new OnBackPressedCallback(false){
+        @Override public void handleOnBackPressed(){
+            if((page==0 && homeSelection.close()) ||
+                    (page==1 && (history.selection.close() || history.exitReceived()))){
+                updateBackHandling();
+                return;
+            }
+            // An operation may temporarily prevent closing a selection. Give the next
+            // dispatcher callback (or the system default) the back event, never recurse.
+            setEnabled(false);
+            try{getOnBackPressedDispatcher().onBackPressed();}
+            finally{updateBackHandling();}
+        }
+    };
     private static final int OK=0xff11664e, ALERT=0xffa53624, ALERT_BG=0xffffeee9;
     boolean compact(){
         android.content.res.Configuration config=getResources().getConfiguration();
@@ -184,6 +200,8 @@ public class MainActivity extends Activity {
             }
             pendingUi.restore(state);
         }
+        getOnBackPressedDispatcher().addCallback(this,localBack);
+        updateBackHandling();
     }
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);state.putInt("page",page);
@@ -211,10 +229,14 @@ public class MainActivity extends Activity {
         updateChrome();
         if(page==1)history.refresh();
         if(page==2)connectionSettings.renderAlerts();
+        updateBackHandling();
     }
-    @Override public void onBackPressed(){
-        if(page==0 && homeSelection.close() || page==1 && (history.selection.close() || history.exitReceived()))return;
-        super.onBackPressed();
+    void updateBackHandling(){
+        if(homeSelection==null || history==null)return;
+        // Only intercept Back when this visible page has a local state to dismiss.
+        // Otherwise allow the inherited dispatcher/system to deliver normal Back.
+        localBack.setEnabled((page==0 && homeSelection.active()) ||
+                (page==1 && (history.selection.active() || history.receivedScoped())));
     }
     private void updateChrome(){
         boolean editing=imeShown && page==0;

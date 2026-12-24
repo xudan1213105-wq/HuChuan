@@ -266,6 +266,7 @@ final class HistoryPage {
         if(ids==null || ids.length>FileHistory.BATCH_LIMIT)return new long[0];
         return Arrays.stream(ids).filter(id->id>0).distinct().toArray();
     }
+    boolean receivedScoped(){return receivedIds!=null;}
     private void updateMode(){
         boolean scoped=receivedIds!=null;
         arrivalBar.setVisibility(scoped?View.VISIBLE:View.GONE);
@@ -274,6 +275,7 @@ final class HistoryPage {
         boolean shortView=view.getHeight()>0 && view.getHeight()<ui.dp(narrow?344:300);
         controls.setVisibility(scoped || shortView?View.GONE:View.VISIBLE);
         if(scoped)notice.setText(receivedIds.length==0?"提醒已失效或记录已移除，已显示全部已接收文件":"正在定位本批收件…");
+        ui.updateBackHandling();
     }
     void showReceived(long[] ids){
         selection.close();
