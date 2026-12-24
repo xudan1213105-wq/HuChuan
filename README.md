@@ -17,7 +17,7 @@ Windows x64 + 安卓原生 App（Android 10 及以上）或手机浏览器。文
 ## 从源码构建
 
 - **Windows**。安装 .NET 8 SDK 和 PowerShell 7，在仓库根目录运行 `pwsh -File build.ps1`。测试通过后生成 `out/v1.7.2/HuChuan.exe`，双击即可打开。手机浏览器使用 Windows 端提供的网页，无需额外构建。
-- **Android**。安装 JDK 17 或兼容的较新版本、Android SDK Platform 36 和 Build-Tools 36.0.0。自定义 SDK 路径时设置 `ANDROID_HOME`，需要指定 JDK 时设置 `JAVA_HOME`。在 Windows 上运行 `pwsh -File build-android.ps1`，生成调试签名的 `out/互传.apk`。
+- **Android**。安装 JDK 21 或兼容的较新版本（Android 16 单元测试需要 Java 21+，应用 Java 源码兼容级别仍为 17）、Android SDK Platform 36 和 Build-Tools 36.0.0。自定义 SDK 路径时设置 `ANDROID_HOME`，需要指定 JDK 时设置 `JAVA_HOME`。在 Windows 上运行 `pwsh -File build-android.ps1`，生成调试签名的 `out/互传.apk`。
 - 两台设备连到同一可信局域网后，用 Android App 或手机浏览器扫描电脑上显示的二维码，再按提示配对。
 
 ## 电脑 1.7.0 · 连接即发送与后台接收
