@@ -53,7 +53,11 @@ final class FileHistory extends SQLiteOpenHelper {
                     && name.toLowerCase(Locale.ROOT).contains(keyword.trim().toLowerCase(Locale.ROOT));
         }
     }
-    FileHistory(Context context){super(context,"history.db",null,2);}
+    final ReceivedDeletionProofs deletionProofs;
+    FileHistory(Context context){
+        super(context,"history.db",null,2);
+        deletionProofs=new ReceivedDeletionProofs(context);
+    }
     @Override public void onCreate(SQLiteDatabase db){
         db.execSQL("CREATE TABLE files(id INTEGER PRIMARY KEY AUTOINCREMENT,uri TEXT NOT NULL,name TEXT NOT NULL,bytes INTEGER NOT NULL,at_ms INTEGER NOT NULL,sent INTEGER NOT NULL,folded TEXT NOT NULL,category INTEGER NOT NULL)");
         db.execSQL("CREATE INDEX ordered ON files(at_ms DESC,id DESC)");
@@ -101,17 +105,44 @@ final class FileHistory extends SQLiteOpenHelper {
             return c.moveToFirst();
         }
     }
-    void markReceivedDeletion(Entry entry){
-        // Persist the user's deletion decision before removing media. Even if history cleanup
-        // fails afterward, an unacknowledged published offer must not restore the deleted file.
-        getWritableDatabase().execSQL("UPDATE receipts SET published=2 WHERE uri=? AND published=1",
-                new String[]{entry.uri.toString()});
+    long deleteReceivedMedia(Entry entry,java.util.function.LongSupplier delete,
+                             java.util.function.LongConsumer confirmed){
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            List<ReceivedDeletionProofs.Receipt> receipts=new ArrayList<>();
+            try(Cursor row=db.query("receipts",new String[]{"peer","remote_id","bytes","at_ms"},
+                    "uri=? AND published=1",new String[]{entry.uri.toString()},null,null,null)){
+                while(row.moveToNext())receipts.add(new ReceivedDeletionProofs.Receipt(row.getString(0),
+                        row.getString(1),entry.uri.toString(),row.getLong(2),row.getLong(3)));
+            }
+            // Tentative tombstones block receipt deletion until the provider result is known.
+            db.execSQL("UPDATE receipts SET published=2 WHERE uri=? AND published=1",
+                    new String[]{entry.uri.toString()});
+            long size=delete.getAsLong();
+            if(size<0)return -1; // Roll back for an ineffective/failed media delete.
+            confirmed.accept(size);
+            // Capture positive evidence before a possible history transaction commit failure.
+            deletionProofs.remember(entry,receipts);
+            db.setTransactionSuccessful();
+            return size;
+        }finally{db.endTransaction();}
     }
-    void finishReceivedDeletion(Entry entry){
-        // Receipts were marked before deleting the original media. A later retry must not
-        // mark receipts belonging to a replacement file that happens to reuse this URI.
-        getWritableDatabase().delete("files","id=? AND sent=0 AND uri=?",
-                new String[]{Long.toString(entry.id),entry.uri.toString()});
+    void finishReceivedDeletion(Entry entry,ReceivedDeletionProofs.Proof proof){
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            // If the first tombstone commit failed, retry only the original receipt identities.
+            // A later receipt for a reused URI must not be treated as deleted.
+            for(ReceivedDeletionProofs.Receipt r:proof.receipts){
+                db.execSQL("UPDATE receipts SET published=2 WHERE peer=? AND remote_id=? AND uri=?"+
+                        " AND bytes=? AND at_ms=? AND published=1",
+                        new String[]{r.peer,r.id,r.uri,Long.toString(r.bytes),Long.toString(r.at)});
+            }
+            db.delete("files","id=? AND sent=0 AND uri=?",
+                    new String[]{Long.toString(entry.id),entry.uri.toString()});
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
     }
     void removeReceived(Entry entry){
         SQLiteDatabase db=getWritableDatabase();
@@ -193,24 +224,57 @@ final class FileHistory extends SQLiteOpenHelper {
     void ackReceipt(String peer,String id){
         getWritableDatabase().delete("receipts",RECEIPT_KEY,new String[]{peer,id});
     }
+    private boolean missingReceipt(ReceivedDeletionProofs.Receipt observed,int observedState){
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try{
+            int currentState;
+            try(Cursor current=db.query("receipts",new String[]{"uri","bytes","at_ms","published"},RECEIPT_KEY,
+                    new String[]{observed.peer,observed.id},null,null,null)){
+                // A successful ACK may already have removed the previously observed receipt.
+                if(!current.moveToFirst()){db.setTransactionSuccessful();return true;}
+                ReceivedDeletionProofs.Receipt latest=new ReceivedDeletionProofs.Receipt(observed.peer,observed.id,
+                        current.getString(0),current.getLong(1),current.getLong(2));
+                if(!observed.same(latest))throw new IllegalStateException("Receipt changed during media verification");
+                currentState=current.getInt(3);
+            }
+            // Match the exact deletion decision even if its history transaction commit failed.
+            // This check and removal share the deletion decision's SQLite write lock, and
+            // no provider Cursor or descriptor is held here.
+            if(currentState==2 || deletionProofs.confirms(observed)){
+                db.setTransactionSuccessful();return true;
+            }
+            if(currentState!=observedState)throw new IllegalStateException("Receipt changed during media verification");
+            int removed=db.delete("receipts",RECEIPT_KEY+" AND uri=? AND bytes=? AND at_ms=? AND published=?",
+                    new String[]{observed.peer,observed.id,observed.uri,Long.toString(observed.bytes),
+                            Long.toString(observed.at),Integer.toString(observedState)});
+            if(removed!=1)throw new IllegalStateException("Receipt changed during media verification");
+            db.setTransactionSuccessful();return false;
+        }finally{db.endTransaction();}
+    }
     boolean received(ContentResolver resolver,String peer,String id,long size){
-        Uri uri;boolean published;
-        try(Cursor c=getReadableDatabase().query("receipts",new String[]{"uri","bytes","published"},RECEIPT_KEY,
+        Uri uri;int observedState;long observedAt;
+        try(Cursor c=getReadableDatabase().query("receipts",new String[]{"uri","bytes","published","at_ms"},RECEIPT_KEY,
                                                  new String[]{peer,id},null,null,null)){
             if(!c.moveToFirst())return false;
             if(c.getLong(1)!=size)throw new IllegalStateException("Receipt size changed");
-            if(c.getInt(2)==2)return true;
-            uri=Uri.parse(c.getString(0));published=c.getInt(2)!=0;
+            observedState=c.getInt(2);
+            if(observedState==2)return true;
+            uri=Uri.parse(c.getString(0));observedAt=c.getLong(3);
         }
+        boolean published=observedState!=0;
         // Unknown provider state is not absence: retry verification rather than re-downloading.
         String[] columns={MediaStore.MediaColumns.IS_PENDING,MediaStore.MediaColumns.SIZE,MediaStore.MediaColumns.DISPLAY_NAME};
-        boolean pending;String name;long catalogSize;
+        boolean missing,pending=false;String name=null;long catalogSize=-1;
         try(Cursor c=resolver.query(uri,columns,null,null,null)){
             if(c==null)throw new IllegalStateException("Cannot verify receipt");
-            if(!c.moveToFirst()){ackReceipt(peer,id);return false;}
-            if(c.isNull(0) || c.isNull(2))throw new IllegalStateException("Incomplete media metadata");
-            pending=c.getInt(0)!=0;catalogSize=c.isNull(1)?-1:c.getLong(1);name=c.getString(2);
+            missing=!c.moveToFirst();
+            if(!missing){
+                if(c.isNull(0) || c.isNull(2))throw new IllegalStateException("Incomplete media metadata");
+                pending=c.getInt(0)!=0;catalogSize=c.isNull(1)?-1:c.getLong(1);name=c.getString(2);
+            }
         }
+        if(missing)return missingReceipt(new ReceivedDeletionProofs.Receipt(peer,id,uri.toString(),size,observedAt),observedState);
         try(android.os.ParcelFileDescriptor file=resolver.openFileDescriptor(uri,"r")){
             if(file==null)throw new IllegalStateException("Cannot open received file");
             long actual=file.getStatSize();

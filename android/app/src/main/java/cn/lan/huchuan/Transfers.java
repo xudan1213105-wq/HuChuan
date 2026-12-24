@@ -183,32 +183,6 @@ public class Transfers extends Application {
             publishHistory();
         });
     }
-    // A positive MediaStore deletion and its history transaction are separate operations.
-    // Keep proof tied to the exact history row so retry never deletes a reused media URI.
-    private final Map<Long,String> pendingDeletedHistory=new HashMap<>();
-    private SharedPreferences deletionProofs(){return getSharedPreferences("receivedDeletionProofs",0);}
-    private static String deletionProof(FileHistory.Entry file){
-        return file.time+"\n"+file.bytes+"\n"+file.uri+"\n"+file.name;
-    }
-    private boolean mediaAlreadyDeleted(FileHistory.Entry file){
-        String proof=deletionProof(file);
-        if(proof.equals(pendingDeletedHistory.get(file.id)))return true;
-        try{return proof.equals(deletionProofs().getString(Long.toString(file.id),null));}
-        catch(RuntimeException ignored){return false;}
-    }
-    private void rememberMediaDeletion(FileHistory.Entry file){
-        String proof=deletionProof(file);
-        pendingDeletedHistory.put(file.id,proof);
-        // A separate private store normally survives history DB failures and process restarts.
-        // If its write fails too, retain the positive result in memory for this session.
-        try{deletionProofs().edit().putString(Long.toString(file.id),proof).commit();}
-        catch(RuntimeException ignored){}
-    }
-    private void forgetMediaDeletion(FileHistory.Entry file){
-        pendingDeletedHistory.remove(file.id);
-        try{deletionProofs().edit().remove(Long.toString(file.id)).commit();}
-        catch(RuntimeException ignored){}
-    }
     void deleteReceivedFiles(List<FileHistory.Entry> selected,java.util.function.Consumer<Set<Long>> completed){
         List<FileHistory.Entry> snapshot=new ArrayList<>(selected);
         media.execute(()->{
@@ -218,25 +192,31 @@ public class Transfers extends Application {
             for(FileHistory.Entry file:snapshot){
                 if(!seen.add(file.id))continue;
                 boolean fileDeleted=false;
+                long[] actualDeleted={-1};
                 try{
                     if(!file.receivedDownload())continue;
-                    boolean retry=mediaAlreadyDeleted(file);
+                    ReceivedDeletionProofs.Proof proof=database.deletionProofs.find(file);
+                    boolean retry=proof!=null;
                     fileDeleted=retry;
                     if(!database.containsReceived(file)){
-                        if(retry){forgetMediaDeletion(file);cleaned.add(file.id);recovered++;}
+                        if(retry){database.deletionProofs.forget(file);cleaned.add(file.id);recovered++;}
                         continue;
                     }
                     if(!retry){
-                        long size=deleteReceivedDownload(file);
+                        long size=deleteReceivedDownload(file,value->actualDeleted[0]=value);
                         if(size<0)continue;
                         fileDeleted=true;removed++;bytes+=size;
-                        rememberMediaDeletion(file);
+                        proof=database.deletionProofs.find(file);
+                        if(proof==null)throw new IllegalStateException("Missing positive deletion proof");
                     }
-                    database.finishReceivedDeletion(file);
+                    database.finishReceivedDeletion(file,proof);
                     cleaned.add(file.id);
-                    forgetMediaDeletion(file);
+                    database.deletionProofs.forget(file);
                     if(retry)recovered++;
                 }catch(RuntimeException failed){
+                    if(!fileDeleted && actualDeleted[0]>=0){
+                        fileDeleted=true;removed++;bytes+=actualDeleted[0];
+                    }
                     if(fileDeleted)pending++;
                 }
             }
@@ -250,7 +230,7 @@ public class Transfers extends Application {
             main.post(()->completed.accept(cleaned));
         });
     }
-    private long deleteReceivedDownload(FileHistory.Entry file){
+    private long deleteReceivedDownload(FileHistory.Entry file,java.util.function.LongConsumer confirmed){
         ContentResolver resolver=getContentResolver();
         String name=MediaStore.MediaColumns.DISPLAY_NAME,path=MediaStore.MediaColumns.RELATIVE_PATH;
         String pending=MediaStore.MediaColumns.IS_PENDING,size=MediaStore.MediaColumns.SIZE;
@@ -262,9 +242,8 @@ public class Transfers extends Application {
             actual=row.isNull(3)?-1:row.getLong(3);
         }
         if(actual<0 || file.bytes>=0 && actual!=file.bytes)return -1;
-        // Once the user has requested deletion of this verified file, never restore a pending offer.
-        database.markReceivedDeletion(file);
-        return resolver.delete(file.uri,where,new String[]{Received.DIRECTORY,file.name,Long.toString(actual)})==1?actual:-1;
+        return database.deleteReceivedMedia(file,()->resolver.delete(file.uri,where,
+                new String[]{Received.DIRECTORY,file.name,Long.toString(actual)})==1?actual:-1,confirmed);
     }
     void report(String text){main.post(()->{if(screen!=null)screen.toast(text);});}
     // Report the actual database result, not merely the successful enqueue.

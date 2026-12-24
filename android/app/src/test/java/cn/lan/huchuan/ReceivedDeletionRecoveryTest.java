@@ -6,7 +6,7 @@ import android.database.*;
 import android.net.Uri;
 import android.os.Looper;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.*;
 import org.junit.runner.RunWith;
@@ -31,15 +31,24 @@ public class ReceivedDeletionRecoveryTest {
     private FileHistory.Entry file;
 
     private static final class Store extends ContentProvider {
-        boolean present=true,unavailable,moved,refuse;
+        volatile boolean present=true;
+        boolean unavailable,moved,refuse,blockReceiptQuery;
+        final CountDownLatch queryStarted=new CountDownLatch(1),queryResume=new CountDownLatch(1);
         int queries,deleteCalls;
         @Override public boolean onCreate(){return true;}
         @Override public Cursor query(Uri uri,String[] columns,String selection,String[] args,String order){
             queries++;
             assertEquals(FILE,uri);
+            boolean receipt=columns.length==3;
+            if(receipt && blockReceiptQuery){
+                queryStarted.countDown();
+                try{assertTrue(queryResume.await(5,TimeUnit.SECONDS));}
+                catch(InterruptedException e){Thread.currentThread().interrupt();throw new AssertionError(e);}
+            }
             if(unavailable)return null;
             MatrixCursor row=new MatrixCursor(columns);
-            if(present)row.addRow(new Object[]{moved?"Download/other/":Received.DIRECTORY,NAME,0,21L});
+            if(present)row.addRow(receipt?new Object[]{0,21L,NAME}:
+                    new Object[]{moved?"Download/other/":Received.DIRECTORY,NAME,0,21L});
             return row;
         }
         @Override public int delete(Uri uri,String where,String[] args){
@@ -96,9 +105,13 @@ public class ReceivedDeletionRecoveryTest {
 
         app.database.getWritableDatabase().execSQL("DROP TRIGGER fail_history_cleanup");
         // Lose the volatile evidence to exercise the independent persisted proof on retry.
-        java.lang.reflect.Field memory=Transfers.class.getDeclaredField("pendingDeletedHistory");
+        java.lang.reflect.Field memory=ReceivedDeletionProofs.class.getDeclaredField("memory");
         memory.setAccessible(true);
-        ((Map<?,?>)memory.get(app)).clear();
+        ((Map<?,?>)memory.get(app.database.deletionProofs)).clear();
+        // Simulate a tombstone commit rollback while the confirmed media deletion proof remains.
+        app.database.getWritableDatabase().execSQL(
+                "UPDATE receipts SET published=1 WHERE peer='pc' AND remote_id='sample'");
+        assertTrue(app.database.received(app.getContentResolver(),"pc","sample",21));
         store.present=true; // Same URI/name/size has been reused; it must not be deleted again.
         app.database.stageReceipt("pc","replacement",FILE,21);
         app.database.publishReceipt("pc","replacement",NAME);
@@ -115,6 +128,58 @@ public class ReceivedDeletionRecoveryTest {
         assertTrue(app.report.contains("已删除文件 0 项"));
         assertTrue(app.report.contains("补清历史 1 项"));
         assertFalse(app.getSharedPreferences("receivedDeletionProofs",0).contains(Long.toString(file.id)));
+    }
+
+    @Test public void concurrentReceiptVerificationCannotDiscardUserDeletion()throws Exception {
+        store.blockReceiptQuery=true;
+        Future<Boolean> receive=app.downloads.submit(()->app.database.received(
+                app.getContentResolver(),"pc","sample",21));
+        try{
+            assertTrue(store.queryStarted.await(5,TimeUnit.SECONDS));
+            assertEquals(Collections.singleton(file.id),delete());
+            assertFalse(store.present);
+        }finally{store.queryResume.countDown();}
+        assertTrue(receive.get(5,TimeUnit.SECONDS));
+        assertEquals(1,store.deleteCalls);
+        try(Cursor row=app.database.getReadableDatabase().rawQuery(
+                "SELECT published FROM receipts WHERE peer='pc' AND remote_id='sample'",null)){
+            assertTrue(row.moveToFirst());assertEquals(2,row.getInt(0));
+        }
+    }
+
+    @Test public void concurrentAcknowledgementDoesNotTriggerAnotherDownload()throws Exception {
+        store.blockReceiptQuery=true;
+        Future<Boolean> receive=app.downloads.submit(()->app.database.received(
+                app.getContentResolver(),"pc","sample",21));
+        try{
+            assertTrue(store.queryStarted.await(5,TimeUnit.SECONDS));
+            app.media.submit(()->{
+                // An ACK already in flight was confirmed while the older verification waited.
+                app.database.ackReceipt("pc","sample");store.present=false;
+            }).get(5,TimeUnit.SECONDS);
+        }finally{store.queryResume.countDown();}
+        assertTrue(receive.get(5,TimeUnit.SECONDS));
+        assertEquals(0,store.deleteCalls);
+    }
+
+    @Test public void changedReceiptRequiresFreshVerificationNotBlindAcknowledgement()throws Exception {
+        store.blockReceiptQuery=true;
+        Future<Boolean> receive=app.downloads.submit(()->app.database.received(
+                app.getContentResolver(),"pc","sample",21));
+        try{
+            assertTrue(store.queryStarted.await(5,TimeUnit.SECONDS));
+            app.media.submit(()->{
+                app.database.getWritableDatabase().execSQL(
+                        "UPDATE receipts SET bytes=22 WHERE peer='pc' AND remote_id='sample'");
+                store.present=false;
+            }).get(5,TimeUnit.SECONDS);
+        }finally{store.queryResume.countDown();}
+        ExecutionException failure=assertThrows(ExecutionException.class,()->receive.get(5,TimeUnit.SECONDS));
+        assertTrue(failure.getCause() instanceof IllegalStateException);
+        try(Cursor row=app.database.getReadableDatabase().rawQuery(
+                "SELECT bytes FROM receipts WHERE peer='pc' AND remote_id='sample'",null)){
+            assertTrue(row.moveToFirst());assertEquals(22,row.getLong(0));
+        }
     }
 
     @Test public void unverifiedAbsenceOrChangedLocationNeverClearsHistory()throws Exception {
@@ -149,10 +214,18 @@ public class ReceivedDeletionRecoveryTest {
         assertTrue(store.present);
         assertEquals(1,app.database.list().size());
         assertFalse(app.getSharedPreferences("receivedDeletionProofs",0).contains(Long.toString(file.id)));
+        try(Cursor row=app.database.getReadableDatabase().rawQuery(
+                "SELECT published FROM receipts WHERE peer='pc' AND remote_id='sample'",null)){
+            assertTrue(row.moveToFirst());assertEquals(1,row.getInt(0));
+        }
         store.refuse=false;
         assertEquals(Collections.singleton(file.id),delete());
         assertFalse(store.present);
         assertEquals(2,store.deleteCalls);
         assertTrue(app.database.list().isEmpty());
+        try(Cursor row=app.database.getReadableDatabase().rawQuery(
+                "SELECT published FROM receipts WHERE peer='pc' AND remote_id='sample'",null)){
+            assertTrue(row.moveToFirst());assertEquals(2,row.getInt(0));
+        }
     }
 }
