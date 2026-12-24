@@ -6,7 +6,7 @@ Windows x64 + 安卓原生 App（Android 10 及以上）或手机浏览器。文
 
 [Windows 1.7.1 单文件 EXE（x64）](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.1/HuChuan-1.7.1-Windows-x64.exe) · [Android 1.4.7 APK](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.1/HuChuan-1.4.7-Android.apk) · [发布说明及校验文件](https://github.com/xudan1213105-wq/HuChuan/releases/latest)
 
-以上为已发布的下载版本。当前仓库源码为 Windows 1.7.2、Android 1.4.8，尚未发布对应的 GitHub Releases 下载包。
+以上为已发布的下载版本。当前仓库源码为 Windows 1.7.2、Android 1.4.9，尚未发布对应的 GitHub Releases 下载包。
 
 电脑打开 EXE，手机连到同一可信局域网，用浏览器或安卓 App 扫电脑窗口里的二维码，按提示配对后就能互传文件和文字。浏览器模式无需在手机上安装 App。
 
