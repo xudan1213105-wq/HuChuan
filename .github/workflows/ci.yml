@@ -1,0 +1,63 @@
+name: HuChuan CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: huchuan-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows .NET 8
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Select .NET 8 SDK
+        shell: pwsh
+        run: |
+          $sdk = dotnet --list-sdks |
+            ForEach-Object { ($_ -split ' ')[0] } |
+            Where-Object { $_ -match '^8\.0\.\d+$' } |
+            Sort-Object { [version]$_ } -Descending |
+            Select-Object -First 1
+          if (-not $sdk) { throw '.NET 8 SDK not found' }
+          if (-not (Test-Path global.json)) {
+            @{ sdk = @{ version = $sdk; rollForward = 'latestPatch' } } |
+              ConvertTo-Json | Set-Content -Path global.json -Encoding utf8NoBOM
+          }
+          if ((dotnet --version) -notmatch '^8\.0\.') { throw 'Expected .NET 8 SDK' }
+          dotnet --info
+      - name: Build and test Windows
+        shell: pwsh
+        run: dotnet test HuChuan.sln --configuration Release --logger "trx"
+
+  android:
+    name: Android build, tests and Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build and test Android
+        shell: bash
+        working-directory: android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          test -d "$ANDROID_HOME/platforms/android-36"
+          bash ./gradlew --no-daemon --console=plain :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
