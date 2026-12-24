@@ -220,12 +220,14 @@ public class Transfers extends Application {
         return resolver.delete(file.uri,where,new String[]{Received.DIRECTORY,file.name,Long.toString(actual)})==1?actual:-1;
     }
     void report(String text){main.post(()->{if(screen!=null)screen.toast(text);});}
-    void record(Uri uri,String name,long bytes,boolean sent){
-        long at=System.currentTimeMillis();
+    // Report the actual database result, not merely the successful enqueue.
+    void record(Uri uri,String name,long bytes,long at,boolean sent,java.util.function.Consumer<Boolean> completed){
         media.execute(()->{
-            try {database.add(uri,name,bytes,at,sent);}
-            catch(RuntimeException e){historyError="文件已传输，但未能写入历史记录";}
-            refreshSoon();
+            boolean saved;
+            try {saved=database.add(uri,name,bytes,at,sent)>0;}
+            catch(RuntimeException e){saved=false;}
+            completed.accept(saved);
+            if(saved)refreshSoon();
         });
     }
     void foreground(){

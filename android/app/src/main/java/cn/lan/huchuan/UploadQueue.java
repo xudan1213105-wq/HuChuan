@@ -15,7 +15,7 @@ final class UploadQueue {
         final String id=UUID.randomUUID().toString().replace("-","");
         final String peer;
         String name;
-        long bytes=-1;
+        long bytes=-1,deliveredAt;
         boolean attempted,uncertain;
         String savedAs;
         Item(Uri uri,String peer){
@@ -53,13 +53,15 @@ final class UploadQueue {
     // publish() replaces the entire list under this same lock. A stale "check receipts"
     // dialog must never pick up a later failure that would send the file again.
     synchronized boolean retrySnapshot(Lan target,List<Transfers.UploadFailure> shown,String id){
-        if(target==null || target!=app.session || target.control.stopped()
-                || shown!=app.uploadFailures || shown.size()!=failures.size())return false;
+        if(shown!=app.uploadFailures || shown.size()!=failures.size())return false;
         boolean matched=false;
         for(Transfers.UploadFailure row:shown){
             if(id!=null && !id.equals(row.id))continue;
             Item item=row.item;
-            if(!item.peer.equals(target.peer))continue;
+            if(!row.recordOnly){
+                if(target==null || !item.peer.equals(target.peer))continue;
+                if(target!=app.session || target.control.stopped())return false;
+            }
             if(failures.get(row.id)!=row || row.recordOnly!=(item.savedAs!=null)
                     || row.receiptOnly!=(!row.recordOnly && item.uncertain))return false;
             matched=true;
@@ -69,16 +71,20 @@ final class UploadQueue {
     }
     synchronized void retry(String id){retry(id,app.session);}
     private void retry(String id,Lan target){
-        if(target==null || target.control.stopped()){app.report("请先连接电脑");return;}
+        boolean connected=target!=null && target==app.session && !target.control.stopped();
         List<Item> batch=new ArrayList<>();
         Iterator<Transfers.UploadFailure> it=failures.values().iterator();
-        boolean mismatch=false;
+        boolean mismatch=false,disconnected=false;
         while(it.hasNext()){
             Item file=it.next().item;
             if(id!=null && !file.id.equals(id))continue;
-            if(!file.peer.equals(target.peer)){mismatch=true;continue;}
+            if(file.savedAs==null){
+                if(!connected){disconnected=true;continue;}
+                if(!file.peer.equals(target.peer)){mismatch=true;continue;}
+            }
             batch.add(file);it.remove();
         }
+        if(disconnected)app.report("请先连接电脑");
         if(mismatch)app.report("连接的电脑已更换，原任务未发送；如需发送请重新选文件");
         if(batch.isEmpty())return;
         publish();
@@ -86,13 +92,16 @@ final class UploadQueue {
     }
     private void run(Lan target,List<Item> batch){
         List<Transfers.UploadFailure> rejected=new ArrayList<>();
+        boolean networkWork=false;
         for(Item item:batch){
             String reason;
-            if(app.session!=target || target.sending.stopped())reason=item.uncertain
+            boolean repair=item.savedAs!=null;
+            if(!repair)networkWork=true;
+            if(!repair && (target==null || app.session!=target || target.sending.stopped()))reason=item.uncertain
                     ?"连接已断开，上次结果待确认；重试仅查询回执":"连接已断开，未发送";
             else try{
-                send(target,item);
-                app.record(item.uri,item.name,item.bytes,true);
+                if(!repair)send(target,item);
+                record(item,repair);
                 continue;
             }catch(Exception e){
                 boolean unauthorized=e instanceof Lan.Status && ((Lan.Status)e).code==401;
@@ -111,9 +120,21 @@ final class UploadQueue {
             for(Transfers.UploadFailure f:rejected)failures.put(f.id,f);
             publish();
         }
-        if(app.session==target && !target.control.stopped())
+        if(networkWork && target!=null && app.session==target && !target.control.stopped())
             app.message(batch.size()==1 && rejected.isEmpty()?"电脑已接收 · "+batch.get(0).savedAs:
                 "本批确认送达 "+confirmed+" / "+batch.size());
+    }
+    private void record(Item item,boolean repair){
+        if(item.deliveredAt==0)item.deliveredAt=System.currentTimeMillis();
+        app.record(item.uri,item.name,item.bytes,item.deliveredAt,true,saved->{
+            if(saved){
+                if(repair)app.report("已补记历史 · "+item.name);
+            }else synchronized(this){
+                // An asynchronous failure must keep the original, already delivered operation.
+                failures.put(item.id,new Transfers.UploadFailure(item,"电脑已接收，本地记录失败；重试只补记录"));
+                publish();
+            }
+        });
     }
     private void send(Lan target,Item item) throws Exception {
         if(item.savedAs!=null)return;

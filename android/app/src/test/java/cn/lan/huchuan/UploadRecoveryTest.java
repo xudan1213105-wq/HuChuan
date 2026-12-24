@@ -11,6 +11,7 @@ import android.widget.ListView;
 import java.io.*;
 import java.net.*;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.*;
 import org.junit.runner.RunWith;
@@ -29,11 +30,13 @@ public class UploadRecoveryTest {
     private static final Uri FILE=Uri.parse("content://upload-test/report.txt");
     public static final class TestApp extends Transfers {
         int recorded;
-        boolean recordFails;
         @Override void tick(){} // Activity tests drive the upload queue only, not polling.
-        @Override void record(Uri uri,String name,long bytes,boolean sent){
-            if(recordFails)throw new IllegalStateException("Simulated history failure");
-            recorded++;
+        @Override void record(Uri uri,String name,long bytes,long at,boolean sent,java.util.function.Consumer<Boolean> completed){
+            // Exercise production asynchronous writes; count actual successful inserts.
+            super.record(uri,name,bytes,at,sent,saved->{
+                if(saved)recorded++;
+                completed.accept(saved);
+            });
         }
     }
     private TestApp app;
@@ -96,8 +99,14 @@ public class UploadRecoveryTest {
     }
     private void drain() throws Exception {
         app.outgoing.lane.submit(()->{}).get(5,TimeUnit.SECONDS);
+        app.media.submit(()->{}).get(5,TimeUnit.SECONDS);
         assertFalse(target.sending.active());
     }
+    private void failHistory(){
+        // SQLite CONFLICT_IGNORE can return -1 rather than throw.
+        app.database.getWritableDatabase().execSQL("CREATE TRIGGER fail_sent BEFORE INSERT ON files WHEN NEW.sent=1 BEGIN SELECT RAISE(IGNORE); END");
+    }
+    private void allowHistory(){app.database.getWritableDatabase().execSQL("DROP TRIGGER fail_sent");}
 
     @Test public void slowProgressRenewsOnlyTheInactivityDeadline(){
         long idle=Lan.UploadWatch.IDLE_MS,save=Lan.UploadWatch.SAVE_MS,now=0;
@@ -249,14 +258,68 @@ public class UploadRecoveryTest {
     }
 
     @Test public void historyRepairButtonDoesNotReadOrSendTheFileAgain() throws Exception {
-        app.recordFails=true;
+        failHistory();
         oneFailure(200);
-        app.recordFails=false;
+        Transfers.UploadFailure failed=app.uploadFailures.get(0);
+        assertTrue(failed.recordOnly);
+        assertEquals("report (1).txt",failed.item.savedAs);
+        assertTrue(app.database.list().isEmpty());
+        allowHistory();
         try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
             accept(detail(ready(activity.get()),"待补记录","补记历史"));
             assertEquals(1,requests.size());
             assertEquals(1,opens);assertEquals(1,app.recorded);
             assertTrue(app.uploadFailures.isEmpty());
+            List<FileHistory.Entry> records=app.database.list();
+            assertEquals(1,records.size());
+            assertEquals(failed.item.deliveredAt,records.get(0).time);
+            assertTrue(records.get(0).sent);
+        }
+    }
+
+    @Test public void asynchronousDatabaseExceptionDoesNotBlockTheUploadLane() throws Exception {
+        app.database.getWritableDatabase().execSQL("CREATE TRIGGER fail_sent BEFORE INSERT ON files WHEN NEW.sent=1 BEGIN SELECT RAISE(ABORT,'history write failed'); END");
+        CountDownLatch held=new CountDownLatch(1),release=new CountDownLatch(1);
+        app.media.execute(()->{
+            held.countDown();
+            try{release.await();}
+            catch(InterruptedException e){Thread.currentThread().interrupt();}
+        });
+        try{
+            assertTrue(held.await(5,TimeUnit.SECONDS));
+            app.upload(Collections.singletonList(FILE));
+            app.outgoing.lane.submit(()->{}).get(5,TimeUnit.SECONDS);
+            assertEquals(1,requests.size());assertEquals(0,app.recorded);
+            assertTrue(app.event.contains("report (1).txt"));
+            assertTrue(app.uploadFailures.isEmpty());
+        }finally{release.countDown();}
+        drain();
+        assertEquals(1,app.uploadFailures.size());
+        assertTrue(app.uploadFailures.get(0).recordOnly);
+        assertTrue(app.database.list().isEmpty());
+        allowHistory();
+        app.retryUploads();drain();
+        assertTrue(app.uploadFailures.isEmpty());
+        assertEquals(1,requests.size());assertEquals(1,opens);
+        assertEquals(1,app.database.list().size());
+    }
+
+    @Test public void failedHistoryCanBeRetriedWithoutAConnectionAndNeverResends() throws Exception {
+        failHistory();
+        oneFailure(200);
+        String id=app.uploadFailures.get(0).id;
+        app.session=null;
+        app.retryUpload(id);drain();
+        assertEquals(1,app.uploadFailures.size());
+        assertTrue(app.uploadFailures.get(0).recordOnly);
+        assertEquals(id,app.uploadFailures.get(0).id);
+        assertEquals(1,requests.size());assertEquals(1,opens);assertEquals(0,app.recorded);
+        allowHistory();
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            accept(detail(ready(activity.get()),"待补记录","补记历史"));
+            assertTrue(app.uploadFailures.isEmpty());
+            assertEquals(1,app.database.list().size());
+            assertEquals(1,requests.size());assertEquals(1,opens);assertEquals(1,app.recorded);
         }
     }
 
@@ -279,9 +342,9 @@ public class UploadRecoveryTest {
         oneFailure(0);
         status=507;
         app.upload(Collections.singletonList(Uri.parse("content://upload-test/second.txt")));drain();
-        status=200;app.recordFails=true;
+        status=200;failHistory();
         app.upload(Collections.singletonList(Uri.parse("content://upload-test/third.txt")));drain();
-        app.recordFails=false;
+        allowHistory();
         assertEquals(3,app.uploadFailures.size());
         String uncertain=app.uploadFailures.get(0).id,failed=app.uploadFailures.get(1).id;
         try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){

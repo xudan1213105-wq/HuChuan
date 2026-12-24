@@ -344,7 +344,7 @@ public class MainActivity extends ComponentActivity {
         return parts.toString();
     }
     private void recover(Lan target,List<Transfers.UploadFailure> snapshot,Transfers.UploadFailure item){
-        if(target==null || (item!=null && !item.item.peer.equals(target.peer))){
+        if(item!=null && !item.recordOnly && (target==null || !item.item.peer.equals(target.peer))){
             toast("请先连接发送时的电脑");return;
         }
         if(!app.outgoing.retrySnapshot(target,snapshot,item==null?null:item.id))
@@ -379,10 +379,10 @@ public class MainActivity extends ComponentActivity {
             })
             .setNegativeButton("关闭",null);
         List<Transfers.UploadFailure> current=new ArrayList<>();
-        if(target!=null)for(Transfers.UploadFailure item:snapshot)
-            if(item.item.peer.equals(target.peer))current.add(item);
+        for(Transfers.UploadFailure item:snapshot)
+            if(item.recordOnly || (target!=null && item.item.peer.equals(target.peer)))current.add(item);
         if(current.size()>1)list.setPositiveButton("批量处理",(dialog,index)->
-            new AlertDialog.Builder(this).setTitle("仅处理当前电脑的任务")
+            new AlertDialog.Builder(this).setTitle("仅处理以下任务")
                 .setMessage(recoverySummary(current,true))
                 .setPositiveButton("确认处理",(d,w)->recover(target,snapshot,null))
                 .setNegativeButton("取消",null).show());
