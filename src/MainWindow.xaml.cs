@@ -359,7 +359,7 @@ public partial class MainWindow : Window
         var target = _dropTarget ?? _session.View();
         OnDragLeave(sender, e);
         if (_dragging) { e.Effects = DragDropEffects.None; e.Handled = true; return; }
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) { e.Handled=true; AddFiles(files, target, drop: true); }
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files) { e.Handled=true; AddFiles(files, target, directSend: true); }
     }
     private void OnKey(object sender, KeyEventArgs e)
     {
@@ -374,15 +374,16 @@ public partial class MainWindow : Window
     internal void FromExplorer(string[] files)
     {
         var target = _session.View();
-        bool quiet = files.Length > 0 && target.Peer != null && !IsActive;
+        bool quiet = files.Length > 0 && !IsActive && (target.Peer != null || target.TrustedPhoneBinding != null);
         if (!quiet) Restore();
-        if (files.Length > 0) AddFiles(files, target, quiet);
+        // Both a new Explorer launch and a file forwarded to the tray are explicit sends.
+        if (files.Length > 0) AddFiles(files, target, quiet, directSend: true);
     }
 
-    private void AddFiles(IEnumerable<string> paths, SessionView target, bool quiet = false, bool drop = false)
+    private void AddFiles(IEnumerable<string> paths, SessionView target, bool quiet = false, bool directSend = false)
     {
         int added, skipped;
-        int status = drop ? _session.AddDrop(paths, target, out added, out skipped)
+        int status = directSend ? _session.AddDrop(paths, target, out added, out skipped)
             : _session.AddBatch(paths, target.Target, out added, out skipped, keepPending: true,
                 intendedPhone: target.TrustedPhoneBinding);
         SentTab.IsChecked = true;
@@ -396,7 +397,7 @@ public partial class MainWindow : Window
         }
         else if (status != 204 && added > 0)
         {
-            string reason = drop || target.Peer != null ? "连接已更换" : "尚未指定设备";
+            string reason = directSend || target.Peer != null ? "连接已更换" : "尚未指定设备";
             string action = _session.View().Present ? "请核对设备后确认发送" : "可点「连接即发送」";
             Feedback($"{reason}，{added} 个文件待确认，{action}" + (skipped > 0 ? $"，跳过 {skipped} 个" : ""));
         }
