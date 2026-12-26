@@ -51,12 +51,13 @@ public partial class MainWindow : Window
         _session = new(() => _prefs.Folder, trustPath: App.LocalTest ? null : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HuChuan","phone.dat"));
         _server = new(_session);
         Draft.TextChanged += (_, _) => TrackDraft();
-        _tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Text = "互传", ContextMenuStrip = new Forms.ContextMenuStrip() };
-        _tray.ContextMenuStrip.Items.Add("打开互传", null, (_, _) => Restore());
+        _tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!), Text = App.LocalTest ? "互传 · 仅本机测试" : "互传", ContextMenuStrip = new Forms.ContextMenuStrip() };
+        _tray.ContextMenuStrip.Items.Add("打开互传", null, (_, _) => OpenFromTray());
         _tray.ContextMenuStrip.Items.Add("打开接收文件夹", null, (_, _) => Reveal(_prefs.Folder));
         _tray.ContextMenuStrip.Items.Add("退出互传（停止接收）", null, (_, _) => ExitApplication());
-        _tray.DoubleClick += (_, _) => Restore();
-        _tray.BalloonTipClicked += (_, _) => { Restore(); Draft.Focus(); };
+        _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) OpenFromTray(); };
+        _tray.BalloonTipClicked += (_, _) => OpenFromTray();
+        Activated += (_, _) => DismissReceipt();
         _timer.Tick += (_, _) => Render();
         StateChanged += (_, _) => ((Grid)Content).Margin = WindowState == WindowState.Maximized ? new Thickness(8) : new Thickness(0);
     }
@@ -240,7 +241,7 @@ public partial class MainWindow : Window
         if (received.FirstOrDefault(x => x.State == "已接收") is { } done && done.Id != _lastComplete)
         {
             _lastComplete = done.Id;
-            if (!IsVisible) _tray.ShowBalloonTip(3000, "已收到文件", done.Name, Forms.ToolTipIcon.Info);
+            ShowReceipt(done);
         }
         SentTab.Content = "发给手机" + (sent.Length > 0 ? $"  {sent.Length}" : "");
         ReceivedTab.Content = "来自手机" + (received.Length > 0 ? $"  {received.Length}" : "");
@@ -485,14 +486,6 @@ public partial class MainWindow : Window
         _toastUntil = DateTime.UtcNow.AddSeconds(3);
     }
     private bool Confirm(string text) => MessageBox.Show(this, text, "互传", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
-    public void Restore()
-    {
-        if (_stopping) return;
-        if (!App.LocalTest) RefreshLoginStartup();
-        Show(); WindowState = WindowState.Normal; Activate();
-        _tray.Visible = false;
-        if (_prefs.SaveBlocked) Notify("设置读取失败，已保护原文件；修改仅本次有效");
-    }
     private void Tray(object sender, RoutedEventArgs e) => HideToTray();
     private void HideToTray()
     {
@@ -501,7 +494,7 @@ public partial class MainWindow : Window
         if (!_trayHintShown && !App.LocalTest)
         {
             _trayHintShown = true;
-            _tray.ShowBalloonTip(3000, "互传已收至托盘", "仍可收发文件。双击图标打开，右键可退出。", Forms.ToolTipIcon.Info);
+            _tray.ShowBalloonTip(3000, "互传已收至托盘", "仍可收发文件。单击图标打开，右键可退出。", Forms.ToolTipIcon.Info);
         }
     }
     private void Minimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -530,6 +523,7 @@ public partial class MainWindow : Window
         if (!_exitRequested) { HideToTray(); return; }
         _exitRequested = false;
         _stopping = true;
+        DismissReceipt();
         StopShortcuts();
         _timer.Stop();
         NetworkChange.NetworkAddressChanged -= OnNetworkChange;

@@ -15,9 +15,9 @@ public partial class MainWindow
         if (notes.Length > 0) History.ScrollIntoView(notes[0]);
         var incoming = notes.FirstOrDefault(n => n.FromPhone)?.Id;
         CopyNewest.Visibility = incoming != null && incoming != _latest ? Visibility.Visible : Visibility.Collapsed;
-        if (incoming != null && incoming != _incoming && !IsActive)
+        if (incoming != null && incoming != _incoming)
         {
-            Feedback("收到手机文字");
+            ShowReceipt();
         }
         _incoming = incoming;
     }

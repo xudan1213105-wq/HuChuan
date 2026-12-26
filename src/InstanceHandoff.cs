@@ -44,6 +44,8 @@ internal static class InstanceHandoff
     private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint pid);
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint processId);
 
     // Both endpoints use PipeOptions.CurrentUserOnly. Verify the Windows session and
     // embedded product metadata as well; distribution copies have versioned filenames.
@@ -107,6 +109,10 @@ internal static class InstanceHandoff
             using var peer = Peer(pipe, out var running);
             Route route = Choose(replace && files.Length == 0, running, Current);
             if (route == Route.Decline) return Result.Declined;
+            // A user reopening the desktop shortcut can pass activation to the
+            // verified owner. A background file send must not take focus.
+            if (route == Route.Forward && replace && files.Length == 0)
+                AllowSetForegroundWindow((uint)peer.Id);
             int response = Exchange(pipe, route, files);
             if (route == Route.Forward) return response == 1 ? Result.Forwarded : Result.Failed;
             if (route == Route.RequestClose)

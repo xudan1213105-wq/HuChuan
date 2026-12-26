@@ -9,7 +9,7 @@
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
         <Image Source="Assets/logo.png" Width="34" Height="34" RenderOptions.BitmapScalingMode="HighQuality"/>
         <TextBlock x:Name="AppHeading" Text="互传" FontSize="21" FontWeight="Bold" Margin="10,0,0,0"/>
-        <TextBlock x:Name="VersionLabel" Text="1.7.5" FontSize="12" Foreground="{StaticResource Muted}" Margin="7,4,0,0"/>
+        <TextBlock x:Name="VersionLabel" Text="1.7.6" FontSize="12" Foreground="{StaticResource Muted}" Margin="7,4,0,0"/>
         <Border Padding="16,4">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Ellipse x:Name="Light" Fill="{StaticResource Warning}" Height="8" Width="8"/>
