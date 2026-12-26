@@ -63,9 +63,15 @@ public class UiRefreshTest {
                 Rect draft=visible(ui,ui.draft);
                 assertTrue("No room to type",draft.width()>=ui.dp(84));
                 visible(ui,ui.connect);
+                visible(ui,ui.scanNow);visible(ui,ui.manualNow);
+                visible(ui,ui.addFile);visible(ui,ui.addPhoto);visible(ui,ui.addVideo);
+                visible(ui,ui.sendText);
+                assertFalse(ui.sendText.isEnabled());
+                assertEquals(View.GONE,ui.homeSelection.manage.getVisibility());
                 for(View tab:ui.tabs)assertTrue(draft.bottom<=visible(ui,tab).top);
             }
             ui.draft.setText("切换页面后仍保留");
+            assertTrue(ui.sendText.isEnabled());
             ui.connect.performClick();assertEquals(2,ui.page);
             assertEquals(View.VISIBLE,ui.pair.getVisibility());
             ui.onActivityResult(1,Activity.RESULT_CANCELED,new Intent().putExtra("manual",true));
@@ -73,6 +79,55 @@ public class UiRefreshTest {
             assertTrue(ui.address.hasFocus());
             ui.tabs[0].performClick();
             assertEquals("切换页面后仍保留",ui.draft.getText().toString());
+            ui.draft.setText("");
+            assertFalse(ui.sendText.isEnabled());
+        }
+    }
+    @Test public void homePickersOpenDirectlyAndKeepTheReviewStep(){
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();
+            View[] actions={ui.addFile,ui.addPhoto,ui.addVideo};
+            String[] types={"*/*","image/*","video/*"};
+            for(int i=0;i<actions.length;i++){
+                actions[i].performClick();
+                var launch=shadowOf(ui).getNextStartedActivityForResult();
+                assertEquals(2,launch.requestCode);
+                assertEquals(Intent.ACTION_OPEN_DOCUMENT,launch.intent.getAction());
+                assertEquals(types[i],launch.intent.getType());
+                assertTrue(launch.intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE,false));
+                ui.onActivityResult(2,Activity.RESULT_CANCELED,null);
+                assertTrue(ui.pending.isEmpty());
+            }
+            Uri file=Uri.parse("content://media/external/downloads/22");
+            ui.addFile.performClick();
+            ui.onActivityResult(2,Activity.RESULT_OK,new Intent().setData(file));
+            assertEquals(Collections.singletonList(file),ui.pending);
+            assertEquals(View.VISIBLE,ui.files.getVisibility());
+        }
+    }
+    @Test public void inboxShortcutBelongsToHistoryOnly(){
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();
+            assertEquals(View.GONE,ui.openInbox.getVisibility());
+            ui.navigate(1);layout(ui,320);visible(ui,ui.openInbox);
+            ui.openInbox.performClick();
+            Intent opened=shadowOf(ui).getNextStartedActivity();
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT,opened.getAction());
+            Uri folder=opened.getParcelableExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI);
+            assertTrue(folder.getLastPathSegment().endsWith("Download/互传"));
+            ui.navigate(2);assertEquals(View.GONE,ui.openInbox.getVisibility());
+        }
+    }
+    @Test public void latestCopyShortcutOnlyAppearsWhenTheComputerMessageIsFurtherDown()throws Exception{
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();
+            app.session=new Lan("192.168.1.8");app.latestText="电脑文字";
+            var fromPc=new org.json.JSONObject().put("fromPhone",false).put("text",app.latestText);
+            var fromPhone=new org.json.JSONObject().put("fromPhone",true).put("text","手机文字");
+            app.notes=new org.json.JSONArray().put(fromPc);
+            ui.render();assertEquals(View.GONE,ui.latest.getVisibility());
+            app.notes=new org.json.JSONArray().put(fromPhone).put(fromPc);
+            ui.render();layout(ui,320);visible(ui,ui.latest);
         }
     }
     @Test public void connectionChangesUpdateBothHomeAndDeviceControls()throws Exception{

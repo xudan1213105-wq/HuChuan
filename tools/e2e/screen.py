@@ -37,7 +37,13 @@ if v:
     Path('.qa/qr.test').write_text(v)
     print('QR decoded:',v.split('#')[0]);print('PIN shown:',len(w.child_window(auto_id='PairCode').window_text()))
     Path('.qa/pin.test').write_text(w.child_window(auto_id='PairCode').window_text().replace(' ',''))
-    d=ImageDraw.Draw(im);d.rectangle((30,132,321,427),fill='#eee');d.rectangle((120,485,287,555),fill='#eee')
+    d=ImageDraw.Draw(im)
+    for control in ['Qr','PairCode']:
+        rect=w.child_window(auto_id=control).rectangle()
+        left,top,right,bottom=win32gui.GetWindowRect(h)
+        assert (right-left,bottom-top)==(W,H)
+        assert rect.width()>0 and rect.height()>0
+        d.rectangle((rect.left-left-3,rect.top-top-3,rect.right-left+3,rect.bottom-top+3),fill='#E5ECF8')
 else:
     assert w.child_window(auto_id='Disconnect').exists(timeout=2)
     assert w.child_window(title='空白.txt',control_type='Text').exists(timeout=2)

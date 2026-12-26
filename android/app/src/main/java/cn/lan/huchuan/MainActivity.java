@@ -28,7 +28,7 @@ public class MainActivity extends ComponentActivity {
     int page;
     EditText draft,address,pin;
     TextView status,event,workEvent,connection,device,title;
-    Button files,background,latest,forget,find,connect;
+    Button files,background,latest,forget,find,connect,openInbox;
     Button receivedBanner;
     private long[] receivedIds;
     private final Runnable expireBanner=this::hideReceived;
@@ -39,8 +39,8 @@ public class MainActivity extends ComponentActivity {
     PendingSendUi pendingUi;
     ConnectionSettingsUi connectionSettings;
     ScrollView settingsScroll;
-    Button failures,addFile,sendText,scanNow,manualNow,reconnect;
-    private LinearLayout header,navigation,offline,notesSection,noteRows;
+    Button failures,addFile,addPhoto,addVideo,sendText,scanNow,manualNow,reconnect;
+    private LinearLayout header,navigation,offline,notesSection,noteRows,fileActions;
     private LinearLayout recentHeader,homeTray;
     ReceiveSelection homeSelection;
     private List<FileHistory.Entry> selectionFeed;
@@ -162,9 +162,11 @@ public class MainActivity extends ComponentActivity {
         header=row(root);header.setBackgroundColor(WHITE);pad(header,compact()?12:18,6);
         LinearLayout heading=column(header);flex(heading);pad(heading,2,0);
         title=label(heading,"互传",22);bold(title);title.setAccessibilityHeading(true);pad(title,0,1);
-        status=label(heading,"",15);bold(status);pad(status,0,2);
+        status=label(heading,"",14);pad(status,0,2);
         status.setMaxLines(2);status.setEllipsize(TextUtils.TruncateAt.END);
-        connect=action(header,"连接电脑",()->{navigate(2);settingsScroll.scrollTo(0,0);});connect.setMaxLines(2);
+        connect=action(header,"连接设置",()->{navigate(2);settingsScroll.scrollTo(0,0);});connect.setMaxLines(2);
+        openInbox=action(header,"打开收件夹",()->openReceivedLocation(false));
+        openInbox.setContentDescription("打开收件夹，下载目录下的互传文件夹");
         heading.setOnClickListener(v->{if(page==0)connect.performClick();});
         // In the layout, never a floating view over an editor or a confirmation panel.
         receivedBanner=action(root,"",()->{if(receivedIds!=null)openReceived(receivedIds);});
@@ -220,11 +222,17 @@ public class MainActivity extends ComponentActivity {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
         for(int i=0;i<3;i++){
             pages[i].setVisibility(i==page?View.VISIBLE:View.GONE);tabs[i].setSelected(i==page);
-            tint(tabs[i],i==page?PALE:WHITE,i==page?BLUE:MUTED);
-            pad(tabs[i],4,5);
+            tint(tabs[i],WHITE,i==page?BLUE:MUTED);
+            tabs[i].setTypeface(i==page?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
+            GradientDrawable marker=shape(i==page?BLUE:Color.TRANSPARENT,2);
+            marker.setBounds(0,0,dp(24),dp(3));
+            tabs[i].setCompoundDrawables(null,null,null,marker);
+            tabs[i].setCompoundDrawablePadding(dp(4));
+            pad(tabs[i],4,3);
         }
         title.setText(page==1?"历史文件":tabs[page].getText());
         connect.setVisibility(page==0?View.VISIBLE:View.GONE);
+        openInbox.setVisibility(page==1?View.VISIBLE:View.GONE);
         status.setVisibility(page==0?View.VISIBLE:View.GONE);
         updateChrome();
         if(page==1)history.refresh();
@@ -241,6 +249,7 @@ public class MainActivity extends ComponentActivity {
     private void updateChrome(){
         boolean editing=imeShown && page==0;
         navigation.setVisibility(imeShown?View.GONE:View.VISIBLE);
+        fileActions.setVisibility(editing?View.GONE:View.VISIBLE);
         header.setVisibility(editing && getResources().getConfiguration().screenHeightDp<500?View.GONE:View.VISIBLE);
         draft.setMaxLines(editing?2:4);
         updateBanner();
@@ -258,14 +267,11 @@ public class MainActivity extends ComponentActivity {
         offlineTitle=groupTitle(offline,"连接电脑");
         offlineHint=label(offline,"",14);offlineHint.setTextColor(MUTED);offlineHint.setLineSpacing(dp(2),1);
         reconnect=action(offline,"立即重连",app::search);gap(reconnect,8);tint(reconnect,BLUE,WHITE);
-        LinearLayout options=compact()?column(offline):row(offline);gap(options,8);
+        LinearLayout options=row(offline);gap(options,8);
         scanNow=action(options,"扫码连接",this::scan);
         manualNow=action(options,"手动输入",()->connectionSettings.manual());
-        if(compact())gap(manualNow,6);
-        else{
-            flex(scanNow);flex(manualNow);
-            ((LinearLayout.LayoutParams)manualNow.getLayoutParams()).leftMargin=dp(8);
-        }
+        flex(scanNow);flex(manualNow);
+        ((LinearLayout.LayoutParams)manualNow.getLayoutParams()).setMarginStart(dp(8));
         // If the tray is occupied by a pending selection or a recovery action, keep
         // live feedback in the scrollable workspace instead of pushing the editor up.
         workEvent=label(work,"",14);workEvent.setTextColor(BLUE);
@@ -273,16 +279,18 @@ public class MainActivity extends ComponentActivity {
         otherFailures=action(work,"",this::showUploadFailures);gap(otherFailures,8);
         tint(otherFailures,ALERT_BG,ALERT);otherFailures.setVisibility(View.GONE);
         notesSection=column(work);
-        LinearLayout notesHeader=row(notesSection);groupTitle(notesHeader,"本次文字");
-        latest=action(notesHeader,"复制最新",()->{if(!app.latestText.isEmpty())copy(app.latestText);});
+        LinearLayout notesHeader=row(notesSection);groupTitle(notesHeader,"文字互传");
+        latest=action(notesHeader,"复制电脑最新",()->{if(!app.latestText.isEmpty())copy(app.latestText);});
         latest.setContentDescription("复制电脑发来的最新文字");tint(latest,BG,BLUE);
         noteRows=column(notesSection);
         allNotes=action(notesSection,"",()->{expanded=!expanded;renderNotes(app.notes);});tint(allNotes,BG,BLUE);
 
-        recentHeader=row(work);gap(recentHeader,8);groupTitle(recentHeader,"本机最近文件");
+        recentHeader=row(work);gap(recentHeader,8);
+        groupTitle(recentHeader,"最近文件").setContentDescription("本机最近文件，包含所有设备的收发记录");
         Button historyButton=action(recentHeader,"全部 ›",()->navigate(1));tint(historyButton,BG,BLUE);
         historyButton.setContentDescription("查看全部历史文件");
-        historyNote=label(work,"包含所有设备的收发记录",13);historyNote.setTextColor(MUTED);pad(historyNote,0,3);
+        historyNote=label(work,"",13);historyNote.setTextColor(ALERT);pad(historyNote,0,3);
+        historyNote.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         feed=column(work);feed.setBackground(shape(WHITE,16));gap(feed,6);
     }
     void buildHome(){
@@ -303,29 +311,41 @@ public class MainActivity extends ComponentActivity {
             notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         }
         gap(files,6);gap(failures,6);
-        boolean stacked=compact() && getResources().getConfiguration().screenHeightDp>=480;
-        LinearLayout composer=row(tray);
-        addFile=action(composer,"选文件",this::choose);
-        addFile.setContentDescription("选择文件、图片或视频，核对后再发送");
-        draft=input(stacked?tray:composer,"输入文字或粘贴日志");draft.setSingleLine(false);
+        fileActions=row(tray);
+        addFile=pickerAction("选文件","*/*");
+        addPhoto=pickerAction("选图片","image/*");
+        addVideo=pickerAction("选视频","video/*");
+        LinearLayout composer=row(tray);gap(composer,6);
+        draft=input(composer,"输入或粘贴文字");draft.setSingleLine(false);
         draft.setMinLines(1);draft.setMaxLines(4);draft.setGravity(Gravity.CENTER_VERTICAL);draft.setSaveEnabled(false);
         draft.setContentDescription("待发送文字，最多 1 MiB");
-        if(stacked){
-            tray.removeView(composer);tray.addView(composer,-1,-2);gap(composer,6);flex(addFile);
-        }else{
-            flex(draft);((LinearLayout.LayoutParams)draft.getLayoutParams()).setMargins(dp(7),0,dp(7),0);
-            pad(addFile,10,5);
-        }
-        sendText=action(composer,stacked?"发文字":"发送",()->{
+        flex(draft);((LinearLayout.LayoutParams)draft.getLayoutParams()).setMarginEnd(dp(8));
+        sendText=action(composer,"发文字",()->{
             String text=draft.getText().toString();
             if(app.session==null){toast("请先连接电脑");navigate(2);}
             else if(text.trim().isEmpty())toast("请输入要发送的文字");
             else if(text.getBytes(UTF_8).length>1048576)toast("文字超过 1 MiB，请拆分发送");
             else app.text(text);
         });tint(sendText,BLUE,WHITE);sendText.setContentDescription("发送文字");
-        if(stacked){
-            flex(sendText);((LinearLayout.LayoutParams)sendText.getLayoutParams()).leftMargin=dp(8);
-        }else pad(sendText,10,5);
+        draft.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable text){updateTextAction();}
+        });
+        updateTextAction();
+    }
+    private void updateTextAction(){
+        boolean enabled=draft.length()>0;
+        sendText.setEnabled(enabled);
+        sendText.setAlpha(enabled?1f:.5f);
+    }
+    private Button pickerAction(String label,String mime){
+        Button button=action(fileActions,label,()->pickDocuments(mime,app.session));
+        flex(button);pad(button,4,6);
+        if(fileActions.getChildCount()>1)
+            ((LinearLayout.LayoutParams)button.getLayoutParams()).setMarginStart(dp(8));
+        button.setContentDescription(label+"，核对后再发送");
+        return button;
     }
     private static String recoveryStatus(Transfers.UploadFailure item){
         return item.receiptOnly?"回执未确认":item.recordOnly?"已送达，待补记录":"发送失败";
@@ -391,16 +411,18 @@ public class MainActivity extends ComponentActivity {
     void choose(){
         Lan target=app.session;
         new AlertDialog.Builder(this).setTitle("选择待发内容").setItems(new String[]{"文件","图片","视频"},(d,i)->{
-            pickerTarget=target;
-            String mime=new String[]{"*/*","image/*","video/*"}[i];
-            try{
-                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),2);
-            }catch(ActivityNotFoundException|SecurityException unavailable){
-                pickerTarget=null;
-                Toast.makeText(this,"无法打开系统选择器，请在文件管理器中选中文件，再分享给互传",Toast.LENGTH_LONG).show();
-            }
+            pickDocuments(new String[]{"*/*","image/*","video/*"}[i],target);
         }).show();
+    }
+    private void pickDocuments(String mime,Lan target){
+        pickerTarget=target;
+        try{
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(mime).addCategory(Intent.CATEGORY_OPENABLE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),2);
+        }catch(ActivityNotFoundException|SecurityException unavailable){
+            pickerTarget=null;
+            Toast.makeText(this,"无法打开系统选择器，请在文件管理器中选中文件，再分享给互传",Toast.LENGTH_LONG).show();
+        }
     }
     // Device management and manual pairing live in ConnectionSettingsUi.
     void downloads(){
@@ -557,10 +579,6 @@ public class MainActivity extends ComponentActivity {
     private void renderNotes(JSONArray notes){
         noteRows.removeAllViews();
         int count=notes.length();
-        if(count==0){
-            TextView empty=label(noteRows,"在下方输入文字，或粘贴电脑上需要的内容。",14);
-            empty.setTextColor(MUTED);pad(empty,14,14);empty.setBackground(shape(WHITE,14));
-        }
         // The protocol puts newest notes first. Show a compact excerpt, but always copy the full body.
         for(int i=0;i<(expanded?count:Math.min(count,2));i++){
             JSONObject note=notes.optJSONObject(i);if(note==null)continue;
@@ -586,19 +604,24 @@ public class MainActivity extends ComponentActivity {
     }
     private void renderFiles(List<FileHistory.Entry> records){
         feed.removeAllViews();
-        homeSelection.available(records.stream().anyMatch(FileHistory.Entry::receivedDownload));
+        boolean canManage=records.stream().anyMatch(FileHistory.Entry::receivedDownload);
+        homeSelection.available(canManage);
+        homeSelection.manage.setVisibility(canManage || homeSelection.active()?View.VISIBLE:View.GONE);
         if(records.isEmpty()){
-            TextView empty=label(feed,"还没有文件。点「选文件」添加，核对后再发送。",14);
-            empty.setTextColor(MUTED);pad(empty,14,16);return;
+            TextView empty=label(feed,"选择文件、图片或视频，核对后发送",14);
+            empty.setTextColor(MUTED);empty.setGravity(Gravity.CENTER);pad(empty,14,24);return;
         }
         for(int index=0;index<Math.min(8,records.size());index++){
             FileHistory.Entry file=records.get(index);
-            LinearLayout line=row(feed);pad(line,compact()?10:14,9);
+            LinearLayout line=row(feed);pad(line,compact()?10:12,9);
+            line.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x202459dc),shape(WHITE,12),null));
             if(index>0)gap(line,2);
+            if(!compact())fileBadge(line).setText(HistoryPage.fileFormat(file));
             LinearLayout info=column(line);flex(info);pad(info,0,2);
+            if(!compact())((LinearLayout.LayoutParams)info.getLayoutParams()).setMarginStart(dp(12));
             TextView name=label(info,file.name,15);bold(name);pad(name,0,2);
             name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
-            String meta=file.direction()+" · "+FileHistory.TYPES[FileHistory.type(file.name)]+" · "+FileHistory.size(file.bytes);
+            String meta=file.direction()+" · "+(compact()?HistoryPage.fileFormat(file)+" · ":"")+FileHistory.size(file.bytes);
             TextView details=label(info,meta,13);details.setTextColor(MUTED);pad(details,0,2);
             line.setContentDescription(file.name+"，"+meta+"，点按打开");line.setFocusable(true);
             line.setOnClickListener(v->{if(homeSelection.active())homeSelection.toggle(file);else opener.open(file);});
@@ -609,10 +632,17 @@ public class MainActivity extends ComponentActivity {
                 homeSelection.bind(check,file);
                 continue;
             }
-            Button more=action(line,"更多",()->history.options(file));tint(more,BG,BLUE);pad(more,8,6);
+            Button more=action(line,"⋮",()->history.options(file));tint(more,WHITE,MUTED);pad(more,0,0);more.setTextSize(22);
             more.setMinWidth(dp(48));more.setContentDescription("管理文件："+file.name);
             ((LinearLayout.LayoutParams)more.getLayoutParams()).leftMargin=dp(8);
         }
+    }
+    TextView fileBadge(LinearLayout parent){
+        TextView kind=label(parent,"",12);
+        kind.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        kind.setMinWidth(dp(48));kind.setMinHeight(dp(44));pad(kind,7,6);
+        kind.setGravity(Gravity.CENTER);kind.setBackground(shape(PALE,10));kind.setTextColor(BLUE);bold(kind);
+        return kind;
     }
     private void updateFeed(Lan target){
         List<FileHistory.Entry> records=app.records;JSONArray notes=app.notes;
@@ -623,9 +653,8 @@ public class MainActivity extends ComponentActivity {
         if(previous!=notes){previous=notes;renderNotes(notes);}
         if(previousFiles!=records){previousFiles=records;renderFiles(selectionFeed==null?records:selectionFeed);}
         String problem=app.historyError;
-        String subtitle=problem.isEmpty()?"包含所有设备的收发记录":problem;
-        if(!TextUtils.equals(historyNote.getText(),subtitle))historyNote.setText(subtitle);
-        historyNote.setTextColor(problem.isEmpty()?MUTED:ALERT);
+        if(!TextUtils.equals(historyNote.getText(),problem))historyNote.setText(problem);
+        historyNote.setVisibility(problem.isEmpty()?View.GONE:View.VISIBLE);
     }
     private void renderDevice(Lan target){
         boolean active=target!=null && !target.control.stopped();
@@ -638,21 +667,24 @@ public class MainActivity extends ComponentActivity {
         if(!TextUtils.equals(status.getText(),headline))status.setText(headline);
         status.setTextColor(ready?OK:MUTED);
         status.setContentDescription(target==null?headline+"，"+detail:headline+"，"+target.base);
-        connect.setText(target==null?"连接电脑":"设备详情");
-        connect.setContentDescription(target==null?"连接电脑":"查看电脑地址和连接设置："+target.base);
+        connect.setText(target==null?"连接设置":"设备详情");
+        connect.setContentDescription(target==null?"查找电脑和连接设置":"查看电脑地址和连接设置："+target.base);
         offline.setVisibility(target==null?View.VISIBLE:View.GONE);
-        notesSection.setVisibility(target==null?View.GONE:View.VISIBLE);
+        boolean hasNotes=app.notes.length()!=0 || !app.latestText.isEmpty();
+        notesSection.setVisibility(target!=null && hasNotes?View.VISIBLE:View.GONE);
         if(target==null){
             boolean known=app.remembered;
-            offlineTitle.setText(known?(app.paused?"已暂停自动重连":"重新连接电脑"):"连接一台电脑");
+            offlineTitle.setText(known?(app.paused?"已暂停自动重连":"重新连接电脑"):"打开电脑端互传");
             offlineHint.setText(detail.equals("请连接同一 Wi-Fi，仅在可信网络使用")?
-                "请在电脑上打开互传，两台设备连接同一可信局域网。":detail);
+                "连接同一可信局域网，扫描电脑上的二维码。":detail);
             reconnect.setVisibility(known?View.VISIBLE:View.GONE);
             if(!Objects.equals(scanNow.getTag(),known)){
                 scanNow.setTag(known);tint(scanNow,known?PALE:BLUE,known?BLUE:WHITE);
             }
         }
-        latest.setVisibility(target==null || app.latestText.isEmpty()?View.GONE:View.VISIBLE);
+        JSONObject first=app.notes.optJSONObject(0);
+        boolean latestOnTop=first!=null && !first.optBoolean("fromPhone");
+        latest.setVisibility(target==null || app.latestText.isEmpty() || latestOnTop?View.GONE:View.VISIBLE);
     }
     private void renderNotice(){
         boolean waiting=pendingUi.hasPending();

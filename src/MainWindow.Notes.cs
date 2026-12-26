@@ -11,8 +11,10 @@ public partial class MainWindow
         _latest = notes.FirstOrDefault()?.Id;
         History.ItemsSource = notes;
         NoNotes.Visibility = notes.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearNoteHistory.Visibility = notes.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (notes.Length > 0) History.ScrollIntoView(notes[0]);
         var incoming = notes.FirstOrDefault(n => n.FromPhone)?.Id;
+        CopyNewest.Visibility = incoming != null && incoming != _latest ? Visibility.Visible : Visibility.Collapsed;
         if (incoming != null && incoming != _incoming && !IsActive)
         {
             Feedback("收到手机文字");
@@ -23,6 +25,7 @@ public partial class MainWindow
 
     private void TrackDraft()
     {
+        SendText.IsEnabled = Draft.Text.Length > 0 || _pictures.Count > 0 || _encodingPicture;
         if (Draft.Text.Length == 0 && _pictures.Count == 0 && !_encodingPicture) _draftOrigin = null;
         else _draftOrigin ??= _session.View();
     }
@@ -66,6 +69,8 @@ public partial class MainWindow
         TrackDraft();
         Draft.Focus();
     }
+    private void CopyNewestClick(object sender, RoutedEventArgs e) => CopyLatest();
+
     private void CopyNote(object sender, RoutedEventArgs e)
     {
         try { Clipboard.SetText(((Note)((Button)sender).DataContext).Text); Notify("已复制全文"); }

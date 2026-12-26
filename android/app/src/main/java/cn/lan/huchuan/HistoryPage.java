@@ -24,6 +24,11 @@ final class HistoryPage {
     private static final String[] DIRECTIONS={"全部","已接收","已发送"};
     private static final int WARNING=0xffa83d26;
     private static final java.util.regex.Pattern SHORT_EXT=java.util.regex.Pattern.compile("[a-zA-Z0-9]{1,5}");
+    static String fileFormat(Entry entry){
+        int dot=entry.name.lastIndexOf('.');
+        String suffix=dot>=0?entry.name.substring(dot+1):"";
+        return SHORT_EXT.matcher(suffix).matches()?suffix.toUpperCase(Locale.ROOT):FileHistory.TYPES[FileHistory.type(entry.name)];
+    }
     private int styledDirection=-1,styledCategory=-1;
     final Button[] directions=new Button[DIRECTIONS.length], types=new Button[FileHistory.TYPES.length];
     final TextView empty,summary;
@@ -543,9 +548,7 @@ final class HistoryPage {
             Row row=recycled==null?new Row():(Row)recycled.getTag();
             String categoryName=FileHistory.TYPES[FileHistory.type(entry.name)];
             // Keep the extension visible even when a long name takes up both lines.
-            int dot=entry.name.lastIndexOf('.');
-            String suffix=dot>=0?entry.name.substring(dot+1):"";
-            String format=SHORT_EXT.matcher(suffix).matches()?suffix.toUpperCase(Locale.ROOT):categoryName;
+            String format=fileFormat(entry);
             String clock=TIME.format(entry.date()),size=FileHistory.size(entry.bytes);
             row.kind.setText(format);row.name.setText(entry.name);
             row.detail.setText(entry.direction()+"  ·  "+(narrow?format+"  ·  ":"")+size+"  ·  "+clock);
@@ -573,9 +576,7 @@ final class HistoryPage {
             card.setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(0x202459dc),ui.shape(WHITE,14),null));
             ui.pad(card,12,12);
-            kind=ui.label(card,"",12);kind.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
-            kind.setMinWidth(ui.dp(48));kind.setMinHeight(ui.dp(44));ui.pad(kind,7,6);
-            kind.setGravity(Gravity.CENTER);kind.setBackground(ui.shape(PALE,10));kind.setTextColor(BLUE);ui.bold(kind);
+            kind=ui.fileBadge(card);
             if(narrow)kind.setVisibility(View.GONE);
             LinearLayout info=ui.column(card);ui.flex(info);
             if(!narrow)((LinearLayout.LayoutParams)info.getLayoutParams()).setMarginStart(ui.dp(12));

@@ -1,5 +1,5 @@
 # Run with PowerShell 7 after build.ps1. Only the isolated test instance listens on loopback.
-param([string]$Executable = 'out/v1.7.2/HuChuan.exe')
+param([string]$Executable = 'out/v1.7.3/HuChuan.exe')
 $ErrorActionPreference='Stop'
 Push-Location (Resolve-Path "$PSScriptRoot\..\..")
 $p=$null

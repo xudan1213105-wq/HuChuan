@@ -9,6 +9,14 @@ const POLL_MS = 6500, UPLOAD_IDLE_MS = 60000, SAVE_WAIT_MS = 120000;
 function textStatus() {
   $('textStatus').textContent = [textResult, textWarning].filter(Boolean).join(' · ');
 }
+function updateSendButton() {
+  $('sendText').disabled = !paired || !!textSend || !$('draft').value.trim();
+}
+function showTransfer(visible) {
+  $('pairing').hidden = $('brand').hidden = visible;
+  $('peer').hidden = $('leave').hidden = $('transfer').hidden = !visible;
+  updateSendButton();
+}
 let key = location.hash.slice(1);
 if (location.hash) history.replaceState(null, '', '/');
 const post = (path, headers = {}) => fetch('/api/' + path, {method:'POST', headers:{'X-HuChuan':'1', ...headers}});
@@ -63,16 +71,15 @@ function showPairing(message) {
   filesPoll = notesPoll = textSend = null;
   textResult = textWarning = '';
   textStatus();
-  $('sendText').disabled = false;
   queue.length = 0;
   const old = current;
   current = null;
   old?.abort();
   $('downloads').replaceChildren();
   $('uploads').replaceChildren();
+  $('uploadCount').textContent = '';
   lastList = '';
-  $('pairing').hidden = false;
-  $('leave').hidden = $('transfer').hidden = true;
+  showTransfer(false);
   $('pin').value = '';
   $('error').textContent = message;
   document.title = '互传 · 连接电脑';
@@ -120,8 +127,7 @@ async function refresh() {
     if (started !== generation) return;
     if (!data && !fileVersion) throw Error();
     paired = online = true;
-    $('pairing').hidden = true;
-    $('leave').hidden = $('transfer').hidden = false;
+    if (!wasPaired) showTransfer(true);
     $('status').textContent = '已连接';
     $('status').className = '';
     if (data) {
@@ -145,16 +151,31 @@ async function refresh() {
 }
 async function pair(proof) {
   $('connect').disabled = true;
+  $('connect').textContent = '连接中…';
   $('error').textContent = '';
   try {
     const res = await post('pair', {'X-Pair':proof});
     if (res.ok || res.status === 409) await refresh();
     if (paired) return;
+    if (res.ok) {
+      $('error').textContent = '电脑已受理配对，暂未确认连接。请检查网络后刷新页面。';
+      return;
+    }
     $('error').textContent = ({409:'已有设备连接，请先在电脑端断开。',429:'尝试次数过多，请稍后再试或重新扫码。',401:'配对码错误或已过期，请查看电脑上的新码。'})[res.status] || '无法完成配对，请使用系统浏览器重新扫码。';
   } catch { $('error').textContent = '连接失败，请确认电脑和手机在同一局域网。'; }
-  finally { $('connect').disabled = false; }
+  finally { $('connect').disabled = false; $('connect').textContent = '连接'; }
 }
-$('form').onsubmit = e => { e.preventDefault(); pair($('pin').value); };
+$('pin').onpaste = e => {
+  const pin = e.clipboardData?.getData('text').replace(/\s/g, '');
+  if (/^[0-9]{6}$/.test(pin)) {
+    e.preventDefault();
+    $('pin').value = pin;
+  }
+};
+$('form').onsubmit = e => {
+  e.preventDefault();
+  if (!$('connect').disabled) pair($('pin').value);
+};
 $('leave').onclick = async () => {
   if ((current || queue.length) && !confirm('断开会取消正在发送的文件，确定断开？')) return;
   const started = generation;
@@ -183,16 +204,24 @@ function enqueue(file, retryId = '') {
   item.li.append(item.cancel);
   item.cancel.onclick = () => {
     const i = queue.indexOf(item);
-    if (i >= 0) { queue.splice(i,1); item.li.remove(); }
+    if (i >= 0) {
+      queue.splice(i,1);
+      item.li.remove();
+      $('uploadCount').textContent = $('uploads').childElementCount || '';
+    }
     else item.request?.abort();
   };
-  $('uploads').prepend(item.li);
+  const list = $('uploads');
+  // Keep the active transfer above later selections in the scrollable list.
+  list.insertBefore(item.li, list.children[current ? 1 : 0] || null);
+  $('uploadCount').textContent = list.childElementCount;
   queue.push(item);
 }
 function pump() {
   if (!paired || !online || current || !queue.length) return;
   const item = queue.shift();
   const {file, li, meta, progress, cancel, name, operation, checking} = item;
+  $('uploads').prepend(li);
   const xhr = current = item.request = new XMLHttpRequest();
   const started = generation;
   if (checking) {
@@ -289,6 +318,7 @@ for (const [button,input] of [['select','file'],['gallery','media']]) {
   $(button).onclick = () => $(input).click();
   $(input).onchange = () => {
     if (paired) for (const file of $(input).files) enqueue(file);
+    $('uploads').scrollTop = 0;
     $(input).value = '';
     pump();
   };
@@ -305,7 +335,10 @@ async function start() {
 start();
 function noteRow(note){
   const box=element('article'), copy=element('button','link','复制全文'), body=element('textarea');
+  const caption=element('div','heading',note.fromPhone?'来自手机':'来自电脑');
+  caption.append(copy);
   body.readOnly=true;
+  body.setAttribute('aria-label',note.fromPhone?'手机发出的文字':'电脑发来的文字');
   body.value=note.text;
   copy.onclick=async()=>{
     try {
@@ -314,9 +347,19 @@ function noteRow(note){
       copy.textContent='已复制';
     } catch {body.focus();body.select();copy.textContent='请手动复制';}
   };
-  box.append(note.fromPhone?'手机':'电脑',copy,body);
+  box.append(caption,body);
   return box;
 }
+$('draft').oninput = () => {
+  if (textResult === '已发送') { textResult = ''; textStatus(); }
+  updateSendButton();
+};
+$('draft').onkeydown = e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    if (!e.repeat) $('sendText').click();
+  }
+};
 $('sendText').onclick = async () => {
   const text = $('draft').value, started = generation;
   if (!paired || textSend || !text.trim()) return;
@@ -339,7 +382,7 @@ $('sendText').onclick = async () => {
     clearTimeout(timeout);
     if (textSend === controller) {
       textSend = null;
-      $('sendText').disabled = false;
+      updateSendButton();
       textStatus();
     }
   }

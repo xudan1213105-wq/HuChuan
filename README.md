@@ -4,20 +4,26 @@ Windows x64 + 安卓原生 App（Android 10 及以上）或手机浏览器。文
 
 ## 下载与使用
 
-[Windows 1.7.2 单文件 EXE（x64）](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.2/HuChuan-1.7.2-Windows-x64.exe) · [Android 1.4.9 APK](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.2/HuChuan-1.4.9-Android.apk) · [发布说明及校验文件](https://github.com/xudan1213105-wq/HuChuan/releases/latest)
+[Windows 1.7.3 单文件 EXE（x64）](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.3/HuChuan-1.7.3-Windows-x64.exe) · [Android 1.4.10 APK](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.3/HuChuan-1.4.10-Android.apk) · [发布说明及校验文件](https://github.com/xudan1213105-wq/HuChuan/releases/latest)
 
-以上成品已随 v1.7.2 发布，对应 Windows 1.7.2、Android 1.4.9；可在发布页下载 ZIP 和校验文件。
+Windows 也可下载 [含许可证的 ZIP](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.3/HuChuan-1.7.3-Windows-x64.zip)，解压后运行 HuChuan.exe。安卓升级请直接覆盖安装同签名 APK，保留已有配对和历史记录。
 
 电脑打开 EXE，手机连到同一可信局域网，用浏览器或安卓 App 扫电脑窗口里的二维码，按提示配对后就能互传文件和文字。浏览器模式无需在手机上安装 App。
 
 第一份文件传成功了吗？如果没成功，欢迎在 [GitHub Issues](https://github.com/xudan1213105-wq/HuChuan/issues) 告诉我们卡在哪一步。
 
+### 新版操作
+
+- **电脑**。拖入文件或按 Ctrl+O 选择文件。上下拖动分隔条可以调整文件与图文区域的高度。按 Ctrl+V 粘贴文字或截图，按 Ctrl+Enter 发送。
+- **安卓**。在首页直接选择文件、图片或视频，核对后发送。点「历史文件」右上角的「打开收件夹」可打开下载目录下的互传文件夹。
+- **手机浏览器**。收件列表在选文件按钮下方。配对码可以带空格粘贴，文字输入框支持 Ctrl+Enter 发送。
+
 ![互传 1.7.0 Windows 主界面，已遮住配对信息](docs/windows-screenshot.png)
 
 ## 从源码构建
 
-- **Windows**。安装 .NET 8 SDK 和 PowerShell 7，在仓库根目录运行 `pwsh -File build.ps1`。测试通过后生成 `out/v1.7.2/HuChuan.exe`，双击即可打开。手机浏览器使用 Windows 端提供的网页，无需额外构建。
-- **Android**。安装 JDK 21 或兼容的较新版本（Android 16 单元测试需要 Java 21+，应用 Java 源码兼容级别仍为 17）、Android SDK Platform 36 和 Build-Tools 36.0.0。自定义 SDK 路径时设置 `ANDROID_HOME`，需要指定 JDK 时设置 `JAVA_HOME`。在 Windows 上运行 `pwsh -File build-android.ps1`，生成调试签名的 `out/互传.apk`。
+- **Windows**。安装 .NET 8 SDK 和 PowerShell 7，在仓库根目录运行 `pwsh -File build.ps1`。测试通过后生成 `out/v1.7.3/HuChuan.exe`，双击即可打开。手机浏览器使用 Windows 端提供的网页，无需额外构建。
+- **Android**。安装 JDK 21 或兼容的较新版本（Android 16 单元测试需要 Java 21+，应用 Java 源码兼容级别仍为 17）、Android SDK Platform 36 和 Build-Tools 36.0.0。自定义 SDK 路径时设置 `ANDROID_HOME`，需要指定 JDK 时设置 `JAVA_HOME`。在 Windows 上运行 `pwsh -File build-android.ps1`，生成调试签名的 `out/互传.apk`。本地构建使用开发机的签名，升级已安装的 GitHub 版本请使用发布页的同签名 APK。
 - 两台设备连到同一可信局域网后，用 Android App 或手机浏览器扫描电脑上显示的二维码，再按提示配对。
 
 ## 电脑 1.7.0 · 连接即发送与后台接收
@@ -35,7 +41,7 @@ Windows x64 + 安卓原生 App（Android 10 及以上）或手机浏览器。文
 - **启动新版**。双击本轮交付文件夹里的 Windows EXE。升版时会请求旧实例正常退出，传输中或有待发内容时不强制接替。接替会结束原会话和临时记录，保留已落盘文件和配对。登录自启遇到已有实例时会静默返回。
 - **右键发送**：文件右键「发送到手机（互传）」是带文件启动；已有实例时，只把文件交给正在运行的互传，不触发接替。若要切换版本，先双击新版，再用右键发送。Windows 11 中此菜单可能在「显示更多选项」内。
 - **更新右键入口**：每次 Windows 版验收并交付后，由交付方在 PowerShell 项目目录运行 `./explorer.ps1 -Executable '<本轮 EXE 的绝对路径>' -ExpectedSha256 '<验收记录中的 SHA-256>'`（替换两个占位值），然后运行 `./explorer.ps1` 核对实际登记的命令和图标均指向本轮 EXE。不带参数只查看，`-WhatIf` 可预览而不写入。移动 EXE 后重新登记；不再需要该入口时运行 `./explorer.ps1 -Remove`。安卓单独迭代、测试和普通构建不改右键入口。
-- 项目里的 `启动互传.cmd` 打开 `out/v1.7.2/HuChuan.exe`。如果还未构建，先运行 `build.ps1`。
+- 项目里的 `启动互传.cmd` 打开 `out/v1.7.3/HuChuan.exe`。如果还未构建，先运行 `build.ps1`。
 
 ## 电脑 1.6 · 截图粘贴和文件拖出
 
@@ -45,7 +51,7 @@ QQ 或 Windows 截图完成后，在互传主界面按 Ctrl+V，输入框旁会�
 
 ## 安卓 1.4.1（兼容电脑端 1.6）
 
-覆盖安装 `out/互传.apk`，无须更新电脑端。连接或自动重连电脑后默认启动后台接收；首次连接时建议允许通知，拒绝通知不会阻止前台服务启动。设置页或通知栏可关闭后台接收，关闭后会记住，需在设置页重新开启。受系统省电、进程清理及前台服务时限影响，无法保证持续在线；进程被清理后请重新打开应用。
+覆盖安装同签名 APK，无须更新电脑端。连接或自动重连电脑后默认启动后台接收；首次连接时建议允许通知，拒绝通知不会阻止前台服务启动。设置页或通知栏可关闭后台接收，关闭后会记住，需在设置页重新开启。受系统省电、进程清理及前台服务时限影响，无法保证持续在线；进程被清理后请重新打开应用。
 
 互传和历史文件页均可点击文件。常见图片、UTF-8 文本和日志在应用内预览（文本最多 32768 字符），可另选应用查看全文。其他文件交给系统处理。点 APK 时若尚未授权，会提示前往系统设置，仅对可信来源授权；接收文件不会自动安装。
 
@@ -53,7 +59,7 @@ QQ 或 Windows 截图完成后，在互传主界面按 Ctrl+V，输入框旁会�
 
 电脑请运行本轮交付的 Windows EXE。右上方管理文件，右下方是常驻文字记录与输入框。Ctrl+V 粘贴，Ctrl+Enter 发送，Enter 换行。
 
-安卓端请覆盖安装 `out/互传.apk`，不要卸载旧版。首页底部输入文字或点 ＋ 选文件。设置页可扫码连接、调整后台接收、断开或忘记设备。
+安卓端升级时不要卸载旧版。可在首页底部输入文字或点「选文件」。设置页可扫码连接、调整后台接收、断开或忘记设备。
 
 「历史文件」将成功的发送、接收记录保存在手机本机数据库，支持搜索、方向及文件类别筛选、按日期分组。首次升级导入系统仍允许访问的 `Download/互传/` 中的文件，无法恢复旧版未记录的发送历史。文件可点开，长按可查看详情、分享、重新发送或仅删除记录。仅接收项另有明确确认的本地文件删除选项。来自系统分享的临时读取授权可能过期，届时需重新选择源文件。卸载或清除应用数据会丢失记录。文件历史不保存文字正文。
 
@@ -92,13 +98,13 @@ QQ 或 Windows 截图完成后，在互传主界面按 Ctrl+V，输入框旁会�
 
 ## 开发与验证
 
-Windows + .NET 8 SDK，WPF、Kestrel、QRCoder。`pwsh -File build.ps1` 先跑测试再生成自带运行时的 `out\v1.7.2\HuChuan.exe`。构建前请先退出正在运行的同路径发布版。`dotnet test HuChuan.sln -c Release` 只跑测试。`tools/icon.py` 用于重新生成已提交到项目目录的图标素材，需要 Pillow。
+Windows + .NET 8 SDK，WPF、Kestrel、QRCoder。`pwsh -File build.ps1` 先跑测试再生成自带运行时的 `out\v1.7.3\HuChuan.exe`。构建前请先退出正在运行的同路径发布版。`dotnet test HuChuan.sln -c Release` 只跑测试。`tools/icon.py` 用于重新生成已提交到项目目录的图标素材，需要 Pillow。
 
 可选桌面/手机网页联调：在中文 Windows、Edge、Node.js 和 Python（pywinauto、Pillow、opencv-python、pywin32）环境运行 `pwsh -File tools/e2e/test.ps1`。脚本在 `.qa` 创建发布版副本，使用 `--local-test` 限定为回环地址和独立收件目录，解码实际窗口中的二维码、驱动选文件窗口和移动端尺寸的 Edge，校验双向字节、重名、空文件、重连、清单撤销及退出。它不替代实体手机与路由器之间的测试。
 
 如需验证新编译的 EXE 而不替换正式版，可给联调脚本传入 `-Executable <路径>`。
 
-在已登录的 Windows 桌面上，运行 `python tools/e2e/background.py --exe out/v1.7.2/HuChuan.exe` 可验证隐藏启动、真实拖放、首次配对前预约、原手机返回、关窗双向收发及同版恢复。需要 requests、cryptography、psutil、pywinauto 和 pywin32，测试期间会短暂移动鼠标。仅使用隔离的本机地址和测试数据。
+在已登录的 Windows 桌面上，运行 `python tools/e2e/background.py --exe out/v1.7.3/HuChuan.exe` 可验证隐藏启动、真实拖放、首次配对前预约、原手机返回、关窗双向收发及同版恢复。需要 requests、cryptography、psutil、pywinauto 和 pywin32，测试期间会短暂移动鼠标。仅使用隔离的本机地址和测试数据。
 
 ## 许可证
 

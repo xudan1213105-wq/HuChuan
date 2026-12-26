@@ -43,6 +43,7 @@ public partial class MainWindow : Window
             Settings.IsEnabled = false;
             LoginReceive.IsEnabled = false;
             ExitButton.Visibility = Visibility.Visible;
+            VersionLabel.Visibility = Visibility.Collapsed;
             AppHeading.Text = "仅本机测试 · 手机不可连";
             AppHeading.Foreground = Brushes.Firebrick;
             AppHeading.FontSize = 16;
@@ -196,8 +197,8 @@ public partial class MainWindow : Window
         var view = _session.View();
         bool ready = _lan != null, paired = view.Peer != null;
         ForgetButton.Visibility = _session.Remembered ? Visibility.Visible : Visibility.Collapsed;
-        PairTitle.Text = _session.Paused ? "自动连接已暂停" : _session.Remembered ? "等待已配对手机" : "首次扫码或输入配对码";
-        PairHelp.Text = ready && !App.LocalTest && !_server.Discoverable ? "广播不可用，可用上次地址或扫码" : _session.Paused ? "点击下方恢复自动连接" : _session.Remembered ? "打开安卓互传即可自动重连" : "安卓 App 配对后会记住这台电脑";
+        PairTitle.Text = _session.Paused ? "自动连接已暂停" : _session.Remembered ? "等待已配对手机" : "用手机扫码连接";
+        PairHelp.Text = ready && !App.LocalTest && !_server.Discoverable ? "广播不可用，可用上次地址或扫码" : _session.Paused ? "点击下方恢复自动连接" : _session.Remembered ? "打开安卓互传即可自动重连" : "请将手机和电脑连到同一局域网";
         ResumeButton.Visibility = _session.Paused ? Visibility.Visible : Visibility.Collapsed;
         NewCode.Visibility = _session.Paused ? Visibility.Collapsed : Visibility.Visible;
         Disconnect.Content = _session.Remembered ? "断开并暂停自动连接" : "断开连接";
@@ -222,6 +223,9 @@ public partial class MainWindow : Window
         }
         if (paired)
         {
+            DeviceLight.Fill = view.Present ? Green : Orange;
+            DeviceCheck.Visibility = view.Present ? Visibility.Visible : Visibility.Collapsed;
+            DeviceClock.Visibility = view.Present ? Visibility.Collapsed : Visibility.Visible;
             DeviceTitle.Text = view.Present ? "已连接设备" : "等待手机返回";
             Peer.Text = view.Peer;
             PeerHint.Text = view.Present ? "安卓 App 打开时自动接收文件，\n浏览器需点击下载。" : _session.Remembered ? "打开手机互传即可重连。\n若已更换手机，请先断开。" : "本次连接未保存配对。\n请先断开，再用新版安卓 App 配对。";
@@ -242,11 +246,11 @@ public partial class MainWindow : Window
         ReceivedTab.Content = "来自手机" + (received.Length > 0 ? $"  {received.Length}" : "");
         bool sending = SentTab.IsChecked == true;
         var manual = sent.Where(x => x.State == "待确认").Select(x => x.Id).ToArray();
-        DropHint.Text = view.Present ? "支持多选，也可以直接粘贴文件" :
+        DropHint.Text = view.Present ? "支持多选，也可按 Ctrl+V 粘贴文件" :
             view.DropBinding != null ? (_session.Paused ? "已暂停，恢复后仅自动发给原手机" : "拖入后，原手机重连时自动发送") :
             manual.Length != 0 && !paired ? "点「连接即发送」发给下一台配对设备" :
             sent.Any(x => x.State == "待连接") ? "等待配对，移除文件可取消发送" :
-            "拖入后可点「连接即发送」";
+            "可先添加文件，连接后确认发送";
         SendPending.Visibility = sending && manual.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
         SendPending.Content = view.Present ? "确认发送" : "连接即发送";
         SendPending.ToolTip = view.CanSendPendingDirectly ? "发送待确认文件，原手机会自动接收" :
@@ -256,8 +260,11 @@ public partial class MainWindow : Window
         _pendingAction = (view, manual);
         var list = sending ? sent : received;
         Empty.Visibility = list.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Clear.IsEnabled = list.Length != 0;
-        EmptyText.Text = sending ? "安卓 App 自动接收，网页端点击下载" : "手机发来的文件会显示在这里";
+        Clear.Visibility = list.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Clear.Content = sending ? "清空列表" : "清空记录";
+        Clear.ToolTip = sending ? "撤回未传输的分享并清除发送记录，保留源文件" : "只清除接收记录，保留已保存的文件";
+        EmptyText.Text = !sending ? "手机发来的文件会显示在这里" :
+            view.Present ? "安卓 App 自动接收，浏览器需点击下载" : "暂无待发文件";
         // Preserve selection, mouse capture and decoded thumbnails during progress updates.
         if (!_dragging) SyncRows(list);
     }
@@ -356,7 +363,8 @@ public partial class MainWindow : Window
     }
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; if (!e.IsRepeat) SendNote(sender,e); return; }
+        if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; if (!e.IsRepeat) PickFiles(sender, e); return; }
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; if (!e.IsRepeat && SendText.IsEnabled) SendNote(sender,e); return; }
         if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control)
         {
             e.Handled = true;

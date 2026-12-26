@@ -144,7 +144,14 @@ final class ConnectionSettingsUi {
 
         LinearLayout receive = card();
         title(receive, "接收文件");
+        TextView path = ui.label(receive, "保存到 下载 / 互传", 14);
+        path.setTextColor(MUTED);
+        LinearLayout folders = actions(receive);
+        Button inbox = ui.action(folders, "打开收件夹", () -> ui.openReceivedLocation(false));
+        Button downloads = ui.action(folders, "系统下载", ui::downloads);
+        arrange(folders, inbox, downloads);
         allowBackground = toggle(receive, "允许后台接收");
+        ui.gap(allowBackground, 8);
         allowBackground.setOnCheckedChangeListener((v, enabled) -> {
             if (enabled == app.backgroundEnabled()) return;
             app.setBackground(enabled);
@@ -173,9 +180,6 @@ final class ConnectionSettingsUi {
         });
         notificationSettings = ui.action(receive, "应用通知设置", () -> openNotificationSettings(false));
         ui.gap(notificationSettings, 6);
-        TextView path = ui.label(receive, "保存到  下载 / 互传", 15);
-        ui.gap(path, 10);
-        ui.gap(ui.action(receive, "打开系统下载", ui::downloads), 6);
 
         LinearLayout help = card();
         title(help, "后台排查");

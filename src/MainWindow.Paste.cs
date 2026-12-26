@@ -94,6 +94,7 @@ public partial class MainWindow
             if (_pictures.Count >= TransferSession.MaxPasteCount) { Notify("一次最多发送 8 张截图"); return; }
             _draftOrigin ??= target;
             _encodingPicture = true;
+            TrackDraft();
             SendText.Content = "处理中";
             var picture = await Task.Run(() => PastedPicture.Encode(image));
             if (_stopping) return;
