@@ -127,15 +127,16 @@ final class HistoryPage {
         view.addView(placeholder);ui.stretch(placeholder,0);list.setEmptyView(placeholder);
         more=ui.action(view,"加载更多",()->loadPage(searchToken,tail));more.setVisibility(View.GONE);
         more.setMinHeight(ui.dp(48));ui.gap(more,8);
-        selection=new ReceiveSelection(ui,summaryRow,view,adapter::notifyDataSetChanged,this::selectAllReceived,
+        selection=new ReceiveSelection(ui,summaryRow,view,adapter::notifyDataSetChanged,this::selectMatching,
                 ids->{if(!ids.isEmpty())filter(anchor());});
-        selection.all.setContentDescription("全选当前筛选的收件");
+        selection.all.setContentDescription("全选当前筛选的文件");
         list.setOnItemClickListener((p,v,i,id)->{
             Entry entry=(Entry)adapter.getItem(i);
             if(selection.active())selection.toggle(entry);else ui.opener.open(entry);
         });
         list.setOnItemLongClickListener((p,v,i,id)->{
-            if(!selection.active())options((Entry)adapter.getItem(i));return true;
+            if(!(adapter.getItem(i) instanceof Entry entry))return false;
+            selection.select(entry);return true;
         });
         query.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -319,14 +320,14 @@ final class HistoryPage {
     }
     void checkAgain(){generation++;checking.clear();availability.clear();adapter.notifyDataSetChanged();}
     private void filter(){selection.close();filter(null);}
-    private void selectAllReceived(){
+    private void selectMatching(){
         int request=selection.beginSelectAll();
-        int kind=category;String term=query.getText().toString();long[] batch=receivedIds;
+        int dir=direction,kind=category;String term=query.getText().toString();long[] batch=receivedIds;
         long selectedAt=System.currentTimeMillis();
         ui.app.media.execute(()->{
             List<Entry> matching=null;
             try{
-                matching=batch==null?ui.app.database.page(1,kind,term,null,Integer.MAX_VALUE):
+                matching=batch==null?ui.app.database.page(dir,kind,term,null,Integer.MAX_VALUE):
                         ui.app.database.receivedPage(batch,null,FileHistory.BATCH_LIMIT);
                 matching.removeIf(entry->entry.time>selectedAt);
             }catch(RuntimeException failure){matching=null;}
@@ -373,8 +374,7 @@ final class HistoryPage {
         summary.setVisibility(visible?View.VISIBLE:View.GONE);
     }
     private void updateSummary(boolean searching){
-        selection.available(direction!=2 && (receivedIds==null || receivedIds.length>0) &&
-                adapter.items.stream().anyMatch(item->item instanceof Entry entry && entry.receivedDownload()));
+        selection.available(shown>0 && (receivedIds==null || receivedIds.length>0));
         boolean failure=!ui.app.historyError.isEmpty();
         summary.setTextColor(failure?WARNING:MUTED);
         String count=(more.getVisibility()==View.VISIBLE?"已显示 ":"共 ")+shown+" 条";
@@ -453,81 +453,33 @@ final class HistoryPage {
         searchToken++;generation++;
         if(queued!=null)ui.app.main.removeCallbacks(queued);
     }
-    private String probe(Entry entry){
+    static String probe(MainActivity ui,Entry entry){
         try(AssetFileDescriptor fd=ui.getContentResolver().openAssetFileDescriptor(entry.uri,"r")){
             return fd==null?"暂不可用":"";
         }catch(SecurityException e){return "读取权限已失效";}
         catch(FileNotFoundException e){return "文件不存在或已移动";}
         catch(IOException|RuntimeException e){return "暂不可用";}
     }
-    private void check(Entry entry,Runnable action){
-        if(action==null && (availability.containsKey(entry.uri)||!checking.add(entry.uri)))return;
+    private void checkAvailability(Entry entry){
+        if(availability.containsKey(entry.uri)||!checking.add(entry.uri))return;
         int token=generation;
         ui.app.media.execute(()->{
-            String reason=probe(entry);
+            String reason=probe(ui,entry);
             ui.runOnUiThread(()->{
                 if(ui.isDestroyed() || ui.isFinishing() || token!=generation)return;
                 checking.remove(entry.uri);
                 String previous=availability.put(entry.uri,reason);
                 if(!reason.equals(previous==null?"":previous))adapter.notifyDataSetChanged();
-                if(action==null)return;
-                if(!reason.isEmpty()){ui.toast(reason+"，请重新选择原文件");return;}
-                try{action.run();}catch(ActivityNotFoundException|SecurityException|IllegalArgumentException e){
-                    new AlertDialog.Builder(ui).setMessage("没有能打开此文件的应用，或文件已移走。")
-                        .setPositiveButton("系统下载",(d,w)->ui.downloads()).setNegativeButton("关闭",null).show();
-                }
             });
         });
     }
-    void options(Entry file){
-        if(!file.sent){
-            List<String> actions=new ArrayList<>();
-            List<Runnable> run=new ArrayList<>();
-            actions.add("打开文件位置");run.add(()->ui.openReceivedLocation(false));
-            if(ui.canChooseReceivedLocation()){
-                actions.add("选择文件管理器");run.add(()->ui.openReceivedLocation(true));
-            }
-            if(file.receivedDownload()){
-                actions.add("删除文件");run.add(()->ReceiveSelection.confirm(ui,Collections.singletonList(file),
-                        entries->ui.app.deleteReceivedFiles(entries,ids->{if(!ui.isDestroyed())filter(anchor());})));
-            }
-            new AlertDialog.Builder(ui).setTitle(file.name).setItems(actions.toArray(new String[0]),
-                    (dialog,index)->run.get(index).run()).setNegativeButton("关闭",null).show();
-            return;
-        }
-        Lan target=ui.app.session;
-        List<CharSequence> items=new ArrayList<>(Arrays.asList("打开","分享原文件",
-                target==null?"去连接电脑":"重新发送","文件详情","仅移除记录"));
-        new AlertDialog.Builder(ui).setTitle(file.name).setItems(items.toArray(new CharSequence[0]),(dialog,index)->{
-            switch(index){
-                case 0:ui.opener.open(file);break;
-                case 1:check(file,()->{
-                    Intent share=new Intent(Intent.ACTION_SEND).setType(file.type(ui.getContentResolver()))
-                        .putExtra(Intent.EXTRA_STREAM,file.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    share.setClipData(ClipData.newRawUri(file.name,file.uri));ui.startActivity(Intent.createChooser(share,"分享原文件"));
-                });break;
-                case 2:
-                    if(target==null){ui.navigate(2);return;}
-                    if(target!=ui.app.session || target.control.stopped()){ui.toast("连接已更换，请重新选择目标");return;}
-                    check(file,()->{
-                        if(target!=ui.app.session || target.control.stopped()){ui.toast("连接已更换，文件未发送");return;}
-                        // Use the same explicit destination review as a fresh file selection.
-                        ui.navigate(0);
-                        ui.pendingUi.picked(new ArrayList<>(Collections.singletonList(file.uri)),target);
-                    });break;
-                case 3:
-                    String details="文件名："+file.name+"\n"+file.direction()+" · "+FileHistory.TYPES[FileHistory.type(file.name)]+"\n"+
-                        FileHistory.size(file.bytes)+"\n"+file.date().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))+
-                        "\n"+(file.sent?"来源：手机选择的文件":"保存位置：下载/互传")+"\n"+availability.getOrDefault(file.uri,"");
-                    new AlertDialog.Builder(ui).setTitle("文件详情").setMessage(details).setPositiveButton("关闭",null).show();break;
-                case 4:confirmSentRemoval(file);break;
-            }
-        }).setNegativeButton("关闭",null).show();
-    }
-    private void confirmSentRemoval(Entry file){
-        new AlertDialog.Builder(ui).setTitle("仅移除这条记录？")
-            .setMessage("「"+file.name+"」\n只移除这条历史记录，手机和电脑上的文件都保留。")
-            .setNegativeButton("取消",null).setPositiveButton("仅移除记录",(d,w)->ui.app.forgetSentFile(file)).show();
+    void showDetails(Entry file){
+        String details="文件名："+file.name+"\n"+file.direction()+" · "+FileHistory.TYPES[FileHistory.type(file.name)]+"\n"+
+            FileHistory.size(file.bytes)+"\n"+file.date().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))+
+            "\n"+(file.sent?"来源：手机选择的文件":"保存位置：下载/互传");
+        String problem=availability.getOrDefault(file.uri,"");
+        if(!problem.isEmpty())details+="\n"+problem;
+        new AlertDialog.Builder(ui).setTitle("文件详情").setMessage(details).setPositiveButton("关闭",null).show();
     }
     final class Rows extends BaseAdapter {
         final ArrayList<Object> items=new ArrayList<>();
@@ -555,26 +507,28 @@ final class HistoryPage {
             String state=availability.getOrDefault(entry.uri,"");
             row.problem.setVisibility(state.isEmpty()?View.GONE:View.VISIBLE);row.problem.setText(state);
             row.card.setContentDescription(entry.name+"，"+categoryName+"，"+entry.direction()+"，"+size+"，"+clock+
-                    (state.isEmpty()?"":"，"+state)+"，点击打开，长按管理");
+                    (state.isEmpty()?"":"，"+state)+"，点击打开，长按选择");
             row.menu.setContentDescription("更多操作："+entry.name);
-            row.menu.setOnClickListener(v->options(entry));
+            row.menu.setOnClickListener(v->selection.select(entry));
             row.menu.setVisibility(selection.active()?View.GONE:View.VISIBLE);
             selection.bind(row.check,entry);
+            row.surface.setColor(selection.contains(entry)?PALE:WHITE);
             if(selection.active())row.card.setContentDescription(entry.name+"，"+size);
             // A notification opens a list only, not a URI/descriptor or an installer.
-            if(receivedIds==null)check(entry,null);
+            if(receivedIds==null)checkAvailability(entry);
             return row.card;
         }
     }
     final class Row {
         final LinearLayout card=ui.row(null);
+        final android.graphics.drawable.GradientDrawable surface=ui.shape(WHITE,14);
         final TextView kind,name,detail,problem;
         final Button menu;
         final CheckBox check;
         Row(){
             card.setTag(this);card.setMinimumHeight(ui.dp(76));card.setScreenReaderFocusable(true);
             card.setBackground(new android.graphics.drawable.RippleDrawable(
-                    android.content.res.ColorStateList.valueOf(0x202459dc),ui.shape(WHITE,14),null));
+                    android.content.res.ColorStateList.valueOf(0x202459dc),surface,null));
             ui.pad(card,12,12);
             kind=ui.fileBadge(card);
             if(narrow)kind.setVisibility(View.GONE);

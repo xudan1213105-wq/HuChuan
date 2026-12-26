@@ -8,7 +8,6 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Looper;
-import android.widget.ListView;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.*;
@@ -74,19 +73,15 @@ public class Api29ReceivedDeleteMenuTest {
     }
 
     private AlertDialog deletionDialog(MainActivity ui,FileHistory.Entry file){
-        ui.history.options(file);
-        ListView list=ShadowAlertDialog.getLatestAlertDialog().getListView();
-        for(int n=0;n<list.getAdapter().getCount();n++){
-            if("删除文件".equals(list.getAdapter().getItem(n).toString())){
-                assertTrue(list.performItemClick(list.getAdapter().getView(n,null,list),n,
-                        list.getAdapter().getItemId(n)));
-                AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();
-                assertTrue(confirm.isShowing());
-                assertNotNull(confirm.getButton(AlertDialog.BUTTON_POSITIVE));
-                return confirm;
-            }
-        }
-        throw new AssertionError("Single received-file delete action missing");
+        ReceiveSelection selection=ui.history.selection;
+        if(!selection.active())selection.select(file);
+        assertTrue(selection.contains(file));
+        assertTrue(selection.delete.isEnabled());
+        assertTrue(selection.delete.performClick());
+        AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(confirm.isShowing());
+        assertNotNull(confirm.getButton(AlertDialog.BUTTON_POSITIVE));
+        return confirm;
     }
 
     @Test public void singleReceivedDeleteOnMinimumSdkConfirmsAndLeavesOtherFile()throws Exception{

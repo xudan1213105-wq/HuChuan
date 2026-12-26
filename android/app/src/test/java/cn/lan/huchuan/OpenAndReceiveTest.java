@@ -72,6 +72,19 @@ public class OpenAndReceiveTest {
             assertEquals(0,view.getFlags()&Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         }
     }
+    @Test public void bottomOpenButtonUsesTheCheckedFile()throws Exception{
+        try(var ctl=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=load(ctl.get(),"报告.PDF");
+            assertTrue(ui.feed.getChildAt(0).performLongClick());
+            assertNull(shadowOf(ui).getNextStartedActivity());
+            ui.homeSelection.open.performClick();finishOpen();
+            Intent view=shadowOf(ui).getNextStartedActivity();
+            assertEquals(Intent.ACTION_VIEW,view.getAction());
+            assertEquals(uri,view.getData());
+            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    view.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+        }
+    }
     @Test public void failedReadShowsReason()throws Exception{
         try(var ctl=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity ui=load(ctl.get(),"日志.txt");

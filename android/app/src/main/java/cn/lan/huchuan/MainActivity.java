@@ -246,9 +246,14 @@ public class MainActivity extends ComponentActivity {
         localBack.setEnabled((page==0 && homeSelection.active()) ||
                 (page==1 && (history.selection.active() || history.receivedScoped())));
     }
+    void selectionChanged(){
+        updateBackHandling();
+        updateChrome();
+    }
     private void updateChrome(){
         boolean editing=imeShown && page==0;
-        navigation.setVisibility(imeShown?View.GONE:View.VISIBLE);
+        boolean selecting=(page==0 && homeSelection.active()) || (page==1 && history.selection.active());
+        navigation.setVisibility(imeShown || selecting?View.GONE:View.VISIBLE);
         fileActions.setVisibility(editing?View.GONE:View.VISIBLE);
         header.setVisibility(editing && getResources().getConfiguration().screenHeightDp<500?View.GONE:View.VISIBLE);
         draft.setMaxLines(editing?2:4);
@@ -298,7 +303,7 @@ public class MainActivity extends ComponentActivity {
         homeSelection=new ReceiveSelection(this,recentHeader,home,this::redrawHomeSelection,
                 ()->homeSelection.finishSelectAll(homeSelection.beginSelectAll(),selectionFeed),
                 ids->{if(selectionFeed!=null)selectionFeed.removeIf(entry->ids.contains(entry.id));});
-        homeSelection.all.setContentDescription("全选首页最近收件");
+        homeSelection.all.setContentDescription("全选首页最近文件");
         LinearLayout tray=homeTray=column(home);tray.setBackgroundColor(WHITE);pad(tray,compact()?10:12,7);
         // One actionable line, never a nested scrolling tray. Concurrent failures remain accessible above.
         files=action(tray,"待发内容",()->pendingUi.review());
@@ -604,9 +609,7 @@ public class MainActivity extends ComponentActivity {
     }
     private void renderFiles(List<FileHistory.Entry> records){
         feed.removeAllViews();
-        boolean canManage=records.stream().anyMatch(FileHistory.Entry::receivedDownload);
-        homeSelection.available(canManage);
-        homeSelection.manage.setVisibility(canManage || homeSelection.active()?View.VISIBLE:View.GONE);
+        homeSelection.available(!records.isEmpty());
         if(records.isEmpty()){
             TextView empty=label(feed,"选择文件、图片或视频，核对后发送",14);
             empty.setTextColor(MUTED);empty.setGravity(Gravity.CENTER);pad(empty,14,24);return;
@@ -623,16 +626,17 @@ public class MainActivity extends ComponentActivity {
             name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
             String meta=file.direction()+" · "+(compact()?HistoryPage.fileFormat(file)+" · ":"")+FileHistory.size(file.bytes);
             TextView details=label(info,meta,13);details.setTextColor(MUTED);pad(details,0,2);
-            line.setContentDescription(file.name+"，"+meta+"，点按打开");line.setFocusable(true);
+            line.setContentDescription(file.name+"，"+meta+"，点按打开，长按选择");line.setFocusable(true);
             line.setOnClickListener(v->{if(homeSelection.active())homeSelection.toggle(file);else opener.open(file);});
-            line.setOnLongClickListener(v->{if(!homeSelection.active())history.options(file);return true;});
+            line.setOnLongClickListener(v->{homeSelection.select(file);return true;});
             if(homeSelection.active()){
                 line.setContentDescription(file.name+"，"+meta);
+                if(homeSelection.contains(file))line.setBackground(shape(PALE,12));
                 CheckBox check=new CheckBox(this);check.setMinWidth(dp(48));check.setMinHeight(dp(48));line.addView(check);
                 homeSelection.bind(check,file);
                 continue;
             }
-            Button more=action(line,"⋮",()->history.options(file));tint(more,WHITE,MUTED);pad(more,0,0);more.setTextSize(22);
+            Button more=action(line,"⋮",()->homeSelection.select(file));tint(more,WHITE,MUTED);pad(more,0,0);more.setTextSize(22);
             more.setMinWidth(dp(48));more.setContentDescription("管理文件："+file.name);
             ((LinearLayout.LayoutParams)more.getLayoutParams()).leftMargin=dp(8);
         }

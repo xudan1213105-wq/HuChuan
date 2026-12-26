@@ -170,17 +170,25 @@ public class Transfers extends Application {
         catch(RuntimeException e){historyError="无法读取历史记录";}
         render();
     }
-    void forgetSentFile(FileHistory.Entry file){
-        if(!file.sent)return;
+    void forgetSentFiles(List<FileHistory.Entry> entries,java.util.function.Consumer<Set<Long>> completed){
         media.execute(()->{
-            try {
-                database.remove(file.id);
-                if(!database.hasUri(file.uri)){
-                    try{getContentResolver().releasePersistableUriPermission(file.uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
-                }
-                report("仅删除了记录");
-            }catch(RuntimeException e){report("删除失败，请刷新后重试");}
+            Set<Long> removed=new HashSet<>();
+            for(var file:entries){
+                if(!file.sent)continue;
+                try{
+                    if(!database.removeSent(file))continue;
+                }catch(RuntimeException ignored){continue;}
+                removed.add(file.id);
+                try{
+                    if(!database.hasUri(file.uri)){
+                        getContentResolver().releasePersistableUriPermission(file.uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    }
+                }catch(RuntimeException ignored){/* A provider may not grant persistent access. */}
+            }
+            int failed=entries.size()-removed.size();
+            report("已移除 "+removed.size()+" 条发送记录"+(failed==0?"":"，"+failed+" 条未移除，请重试"));
             publishHistory();
+            main.post(()->completed.accept(removed));
         });
     }
     void deleteReceivedFiles(List<FileHistory.Entry> selected,java.util.function.Consumer<Set<Long>> completed){

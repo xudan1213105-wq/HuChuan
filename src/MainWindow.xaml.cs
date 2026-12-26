@@ -246,11 +246,11 @@ public partial class MainWindow : Window
         ReceivedTab.Content = "来自手机" + (received.Length > 0 ? $"  {received.Length}" : "");
         bool sending = SentTab.IsChecked == true;
         var manual = sent.Where(x => x.State == "待确认").Select(x => x.Id).ToArray();
-        DropHint.Text = view.Present ? "支持多选，也可按 Ctrl+V 粘贴文件" :
+        DropHint.Text = view.Present ? "松手即发送，支持多选和 Ctrl+V 粘贴" :
             view.DropBinding != null ? (_session.Paused ? "已暂停，恢复后仅自动发给原手机" : "拖入后，原手机重连时自动发送") :
-            manual.Length != 0 && !paired ? "点「连接即发送」发给下一台配对设备" :
-            sent.Any(x => x.State == "待连接") ? "等待配对，移除文件可取消发送" :
-            "可先添加文件，连接后确认发送";
+            paired ? "拖入后，当前浏览器返回即可下载" :
+            view.FirstPairingBinding != null ? "拖入后自动发给下一台配对设备" :
+            "自动连接已暂停，请先恢复连接";
         SendPending.Visibility = sending && manual.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
         SendPending.Content = view.Present ? "确认发送" : "连接即发送";
         SendPending.ToolTip = view.CanSendPendingDirectly ? "发送待确认文件，原手机会自动接收" :
@@ -390,12 +390,13 @@ public partial class MainWindow : Window
         if (_rows.Count != 0) Rows.ScrollIntoView(_rows[^1]);
         if (status == 202 && added > 0)
         {
-            string when = _session.Paused ? "恢复自动连接并等原手机重连后" : "原手机重连后";
+            string when = target.FirstPairingBinding != null ? "下一台设备配对后" :
+                _session.Paused ? "恢复自动连接并等原手机重连后" : "原手机重连后";
             Feedback($"{when}自动发送 {added} 个文件" + (skipped > 0 ? $"，跳过 {skipped} 个" : ""));
         }
         else if (status != 204 && added > 0)
         {
-            string reason = target.Peer == null ? "尚未指定设备" : drop && !target.Present ? "设备不在线" : "连接已更换";
+            string reason = drop || target.Peer != null ? "连接已更换" : "尚未指定设备";
             string action = _session.View().Present ? "请核对设备后确认发送" : "可点「连接即发送」";
             Feedback($"{reason}，{added} 个文件待确认，{action}" + (skipped > 0 ? $"，跳过 {skipped} 个" : ""));
         }

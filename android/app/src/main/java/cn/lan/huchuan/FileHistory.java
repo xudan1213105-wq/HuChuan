@@ -99,6 +99,10 @@ final class FileHistory extends SQLiteOpenHelper {
         return getWritableDatabase().insertWithOnConflict("files",null,values,SQLiteDatabase.CONFLICT_IGNORE);
     }
     void remove(long id){getWritableDatabase().delete("files","id=?",new String[]{Long.toString(id)});}
+    boolean removeSent(Entry entry){
+        return entry.sent && getWritableDatabase().delete("files","id=? AND sent=1 AND uri=?",
+                new String[]{Long.toString(entry.id),entry.uri.toString()})==1;
+    }
     boolean containsReceived(Entry entry){
         try(Cursor c=getReadableDatabase().query("files",new String[]{"id"},"id=? AND sent=0 AND uri=?",
                 new String[]{Long.toString(entry.id),entry.uri.toString()},null,null,null)){

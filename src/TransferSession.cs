@@ -10,6 +10,7 @@ internal sealed record SessionView(string Key, string Pin, string? Peer, bool Pr
     public string? Target => Peer == null ? null : Key;
     // Captured at drag entry, never derived from a device name, address or pairing code.
     internal Guid? DropBinding { get; init; }
+    internal Guid? FirstPairingBinding { get; init; }
     internal Guid? TrustedPhoneBinding { get; init; }
     internal bool CanSendPendingDirectly { get; init; }
 }
@@ -77,8 +78,8 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
     private readonly object _gate = new();
     private readonly Dictionary<string, Offer> _offers = new();
     private readonly Dictionary<string, TransferView> _sent = new();
-    // A drop may target a remembered phone automatically. Without trust, only
-    // the exact batch approved with "连接即发送" can go to the first pairing.
+    // Only an explicit drop or a batch approved with "连接即发送" gets a binding.
+    // Changing recipients invalidates the binding, even if the PIN stays the same.
     private sealed record Draft(Offer File, Guid? Binding, Guid? IntendedPhone = null);
     private readonly Dictionary<string, Draft> _pending = new();
     private Guid _dropBinding = Guid.NewGuid();
@@ -188,6 +189,7 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
             return new(_key, _pin, _peer, present, _active.Count, _expires)
             {
                 DropBinding = present ? null : rememberedPhone,
+                FirstPairingBinding = _peer == null && !trust.Remembered && !paused ? _dropBinding : null,
                 TrustedPhoneBinding = paused ? null : rememberedPhone,
                 CanSendPendingDirectly = present && PendingBoundToCurrentPhone()
             };
@@ -323,9 +325,15 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
         bool keepPending = false, Guid? intendedPhone = null) =>
         AddFiles(paths, expectedKey, null, keepPending, out added, out skipped, intendedPhone: intendedPhone);
 
-    public int AddDrop(IEnumerable<string> paths, SessionView origin, out int added, out int skipped) =>
-        AddFiles(paths, origin.Present ? origin.Target : null, origin.DropBinding, true, out added, out skipped,
+    public int AddDrop(IEnumerable<string> paths, SessionView origin, out int added, out int skipped)
+    {
+        // An idle browser can still use its original session. A remembered phone
+        // instead waits for an authenticated poll when it comes back online.
+        var target = origin.DropBinding == null ? origin.Target : null;
+        var binding = origin.DropBinding ?? origin.TrustedPhoneBinding ?? origin.FirstPairingBinding;
+        return AddFiles(paths, target, binding, true, out added, out skipped,
             drop: true, intendedPhone: origin.TrustedPhoneBinding);
+    }
 
     private int AddFiles(IEnumerable<string> paths, string? expectedKey, Guid? binding, bool keepPending,
         out int added, out int skipped, bool drop = false, Guid? intendedPhone = null)
@@ -354,7 +362,8 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
                 expectedKey != _key ? 409 : initial == null || _cookie == null ? 401 : 204;
             if (status != 204 && !keepPending) return status;
             // Recheck after file inspection: a pairing may have changed mid-drop.
-            if (status != 204 && binding == _dropBinding && trust.Remembered) status = 202;
+            if (status != 204 && binding == _dropBinding && (trust.Remembered || (_cookie == null && !paused)))
+                status = 202;
             foreach (var item in prepared)
             {
                 var prior = _offers.Values.FirstOrDefault(x => string.Equals(item.Path, x.Path, StringComparison.OrdinalIgnoreCase));
@@ -368,7 +377,13 @@ internal sealed class TransferSession(Func<string> destination, TimeProvider? cl
                 }
                 if (status != 204)
                 {
-                    if (draft != null || _offers.Count + _pending.Count >= 500) continue;
+                    // Re-dropping a manual selection authorizes only this path.
+                    if (draft != null)
+                    {
+                        if (status != 202 || WaitingForPhone(draft)) continue;
+                        _pending.Remove(draft.File.Id);
+                    }
+                    if (_offers.Count + _pending.Count >= 500) continue;
                     _pending.Add(item.Id, new(item, status == 202 ? binding : null, intendedPhone));
                 }
                 else

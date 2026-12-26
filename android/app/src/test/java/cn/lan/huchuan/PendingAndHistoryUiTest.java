@@ -161,38 +161,78 @@ public class PendingAndHistoryUiTest {
         assertTrue(app.uploadFailures.get(0).reason.contains("未发送"));
         first.stop(Runnable::run);assertFalse(app.upload(first,files));
     }
-    @Test public void historyMoreMenuDistinguishesIncomingAndSentAtLargeFont()throws Exception{
+    @Test public void historyLongPressSelectsOneAndTapsToggleBothDirectionsAtLargeFont()throws Exception{
         try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
             MainActivity ui=activity.get();settle();
-            app.records=Arrays.asList(
-                new FileHistory.Entry(1,file,"收到的资料.pdf",21,3,false),
-                new FileHistory.Entry(2,file,"发出的资料.pdf",21,2,true));
-            ui.tabs[1].performClick();
+            var incoming=new FileHistory.Entry(1,file,"收到的资料.pdf",21,3,false);
+            var sent=new FileHistory.Entry(2,file,"发出的资料.pdf",21,2,true);
+            app.records=Arrays.asList(incoming,sent);
+            ui.navigate(1);
             HistoryPage history=ui.history;
+            var selection=history.selection;
             assertFalse(history.adapter.isEnabled(0));
-            for(int i=1;i<=2;i++){
-                View card=history.adapter.getView(i,null,history.list);
-                card.measure(View.MeasureSpec.makeMeasureSpec(ui.dp(288),View.MeasureSpec.EXACTLY),
-                             View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
-                card.layout(0,0,card.getMeasuredWidth(),card.getMeasuredHeight());
-                HistoryPage.Row row=(HistoryPage.Row)card.getTag();
-                String name=((FileHistory.Entry)history.adapter.getItem(i)).name;
-                assertTrue(row.menu.getContentDescription().toString().contains(name));
-                assertTrue(row.menu.getWidth()>=ui.dp(44));
-                assertTrue(row.menu.performClick());
-                AlertDialog menu=ShadowAlertDialog.getLatestAlertDialog();assertTrue(menu.isShowing());
-                ListAdapter items=menu.getListView().getAdapter();
-                List<String> labels=new ArrayList<>();
-                for(int n=0;n<items.getCount();n++)labels.add(items.getItem(n).toString());
-                assertEquals(i==1,labels.contains("打开文件位置"));
-                assertEquals(i==1,labels.contains("删除文件"));
-                assertEquals(i==2,labels.contains("打开"));
-                assertEquals(i==2,labels.contains("分享原文件"));
-                assertEquals(i==2,labels.contains("仅移除记录"));
-                assertEquals(i==2,labels.contains("文件详情"));
-                menu.dismiss();
-            }
+            View card=history.adapter.getView(1,null,history.list);
+            assertTrue(history.list.getOnItemLongClickListener().onItemLongClick(history.list,card,1,1));
+            assertTrue(selection.active());assertTrue(selection.contains(incoming));assertFalse(selection.contains(sent));
+            card=history.adapter.getView(1,card,history.list);
+            HistoryPage.Row row=(HistoryPage.Row)card.getTag();
+            assertTrue(row.check.isChecked());assertEquals(View.GONE,row.menu.getVisibility());
+            assertTrue(selection.open.isEnabled());assertTrue(selection.share.isEnabled());
+            assertTrue(selection.delete.isEnabled());assertTrue(selection.location.isEnabled());
+            assertFalse(selection.remove.isEnabled());
+            assertTrue(history.list.performItemClick(history.adapter.getView(2,null,history.list),2,2));
+            assertTrue(selection.contains(incoming));assertTrue(selection.contains(sent));
+            assertFalse(selection.open.isEnabled());assertTrue(selection.send.isEnabled());
+            assertTrue(selection.remove.isEnabled());assertTrue(selection.delete.isEnabled());
+            assertTrue(row.check.performClick());
+            assertFalse(selection.contains(incoming));assertTrue(selection.contains(sent));
+            assertTrue(selection.open.isEnabled());assertFalse(selection.location.isEnabled());
+            assertTrue(selection.remove.isEnabled());assertFalse(selection.delete.isEnabled());
+            assertEquals("重新发送",selection.send.getText().toString());
+            selection.done.performClick();
+            assertFalse(selection.active());
+            card=history.adapter.getView(2,card,history.list);
+            row=(HistoryPage.Row)card.getTag();
+            assertTrue(row.menu.getContentDescription().toString().contains(sent.name));
+            assertTrue(row.menu.performClick());
+            assertTrue(selection.contains(sent));
         }
+    }
+
+    @Test public void homeLongPressAndMultiSendUseReviewAndPreserveDraft()throws Exception{
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();settle();
+            var one=new FileHistory.Entry(1,file,"资料.pdf",21,3,false);
+            var two=new FileHistory.Entry(2,Uri.parse("content://media/external/downloads/43"),"照片.jpg",22,2,true);
+            app.records=Arrays.asList(one,two);
+            ui.draft.setText("原来的草稿");ui.render();
+            assertTrue(ui.feed.getChildAt(0).performLongClick());
+            var pick=ui.homeSelection;
+            assertTrue(pick.contains(one));assertFalse(pick.contains(two));
+            assertFalse(ui.draft.isShown());
+            assertTrue(ui.feed.getChildAt(1).performClick());
+            assertTrue(pick.contains(two));assertFalse(pick.open.isEnabled());
+            assertTrue(pick.send.performClick());
+            assertEquals(Arrays.asList(file,two.uri),ui.pending);
+            assertEquals("原来的草稿",ui.draft.getText().toString());
+            assertFalse(pick.active());assertTrue(ui.draft.isShown());
+            assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        }
+    }
+
+    @Test public void sharesOriginalUrisWithReadOnlyGrants(){
+        var two=Uri.parse("content://media/external/downloads/43");
+        var uris=new ArrayList<>(Arrays.asList(file,two));
+        Intent many=ReceiveSelection.shareIntent(uris,"*/*");
+        assertEquals(Intent.ACTION_SEND_MULTIPLE,many.getAction());
+        assertEquals(uris,many.getParcelableArrayListExtra(Intent.EXTRA_STREAM));
+        assertEquals(2,many.getClipData().getItemCount());
+        assertEquals(two,many.getClipData().getItemAt(1).getUri());
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,many.getFlags());
+        Intent single=ReceiveSelection.shareIntent(new ArrayList<>(Collections.singletonList(file)),"application/pdf");
+        assertEquals(Intent.ACTION_SEND,single.getAction());
+        assertEquals(file,(Uri)single.getParcelableExtra(Intent.EXTRA_STREAM));
+        assertEquals("application/pdf",single.getType());
     }
 
     private class Downloads extends ContentProvider {
@@ -200,6 +240,11 @@ public class PendingAndHistoryUiTest {
         final Set<Uri> moved=new HashSet<>();
         final Set<Uri> deleted=new HashSet<>();
         @Override public boolean onCreate(){return true;}
+        @Override public android.os.ParcelFileDescriptor openFile(Uri uri,String mode)throws java.io.FileNotFoundException{
+            if(!names.containsKey(uri) || deleted.contains(uri))throw new java.io.FileNotFoundException();
+            return android.os.ParcelFileDescriptor.open(new java.io.File(app.getCacheDir(),"share-test"),
+                    android.os.ParcelFileDescriptor.MODE_CREATE|android.os.ParcelFileDescriptor.MODE_READ_WRITE);
+        }
         @Override public Cursor query(Uri uri,String[] columns,String s,String[] a,String o){
             MatrixCursor cursor=new MatrixCursor(columns);
             String name=names.get(uri);
@@ -237,6 +282,30 @@ public class PendingAndHistoryUiTest {
         return provider;
     }
 
+    @Test public void sharingUsesTheCurrentCheckedFilesAndNeverLaunchesFromAnOldSelection()throws Exception{
+        Downloads files=downloads();
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();settle();
+            Uri one=files.add(1,"one.pdf",false),two=files.add(2,"two.png",true);
+            app.records=app.database.recent(8);ui.render();
+            var pick=ui.homeSelection;
+            pick.select(app.records.get(0));pick.share.performClick();
+            pick.toggle(app.records.get(1));settle();
+            assertNull(shadowOf(ui).getNextStartedActivity());
+            assertTrue(pick.share.performClick());settle();
+            Intent chooser=shadowOf(ui).getNextStartedActivity();
+            assertEquals(Intent.ACTION_CHOOSER,chooser.getAction());
+            Intent share=chooser.getParcelableExtra(Intent.EXTRA_INTENT);
+            assertEquals(Intent.ACTION_SEND_MULTIPLE,share.getAction());
+            assertEquals(Arrays.asList(two,one),share.getParcelableArrayListExtra(Intent.EXTRA_STREAM));
+            assertEquals("*/*",share.getType());
+            files.deleted.add(one);
+            pick.share.performClick();settle();
+            assertNull(shadowOf(ui).getNextStartedActivity());
+            assertTrue(pick.share.isEnabled());
+        }
+    }
+
     @Test public void homeSelectAllKeepsOutgoingOlderAndNewArrivalsOutOfDelete()throws Exception{
         Downloads files=downloads();
         try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
@@ -260,6 +329,51 @@ public class PendingAndHistoryUiTest {
             assertEquals(recent,files.deleted);
             assertEquals(Set.of(old,sent,newest),new HashSet<>(app.database.list().stream().map(entry->entry.uri).toList()));
             assertFalse(ui.homeSelection.active());
+        }
+    }
+
+    @Test public void mixedSelectionOnlyRemovesSentRecordsAfterCurrentConfirmation()throws Exception{
+        Downloads files=downloads();
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();settle();
+            Uri received=files.add(10,"received.apk",false);
+            files.add(11,"sent-1.apk",true);files.add(12,"sent-2.apk",true);
+            app.records=app.database.recent(8);ui.render();
+            ReceiveSelection pick=ui.homeSelection;
+            pick.select(app.records.get(0));
+            pick.remove.performClick();
+            AlertDialog stale=ShadowAlertDialog.getLatestAlertDialog();
+            pick.toggle(app.records.get(1));
+            stale.getButton(AlertDialog.BUTTON_POSITIVE).performClick();settle();
+            assertEquals(3,app.database.list().size());
+            pick.toggle(app.records.get(2));
+            assertTrue(pick.remove.performClick());
+            AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(shadowOf(confirm).getTitle().toString().contains("2 条发送记录"));
+            confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();settle();
+            assertEquals(1,app.database.list().size());
+            assertEquals(received,app.database.list().get(0).uri);
+            assertTrue(files.deleted.isEmpty());
+            assertFalse(pick.active());
+        }
+    }
+
+    @Test public void historySelectAllRespectsSentFilterAndToggleOff()throws Exception{
+        Downloads files=downloads();
+        try(var activity=Robolectric.buildActivity(MainActivity.class).setup()){
+            MainActivity ui=activity.get();settle();
+            files.add(1,"received.apk",false);
+            for(int i=2;i<66;i++)files.add(i,"sent-"+i+".apk",true);
+            app.records=app.database.recent(8);ui.render();ui.navigate(1);settle();
+            ui.history.directions[2].performClick();settle();
+            var pick=ui.history.selection;
+            pick.manage.performClick();pick.all.performClick();settle();
+            for(var entry:app.database.list())assertEquals(entry.sent,pick.contains(entry));
+            assertTrue(pick.share.isEnabled());assertFalse(pick.delete.isEnabled());
+            pick.all.performClick();settle();
+            for(var entry:app.database.list())assertFalse(pick.contains(entry));
+            assertFalse(pick.remove.isEnabled());assertFalse(pick.share.isEnabled());
         }
     }
 

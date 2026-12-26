@@ -34,6 +34,16 @@ def visible(pid):
 
 
 def native_drop(ui, source):
+    # Keep only this test-owned receiver above other windows for the gesture.
+    flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
+    win32gui.SetWindowPos(ui.handle, win32con.HWND_TOPMOST, 0, 0, 0, 0, flags)
+    try:
+        perform_drop(ui, source)
+    finally:
+        win32gui.SetWindowPos(ui.handle, win32con.HWND_NOTOPMOST, 0, 0, 0, 0, flags)
+
+
+def perform_drop(ui, source):
     target = ui.child_window(auto_id='Pick').rectangle()
     end = (target.left - 60, target.top + 12)
     start = (ui.rectangle().left + 115, target.top + 15)
@@ -80,9 +90,8 @@ def run(exe):
             first.write_bytes(bytes(range(256)) * 143)
             native_drop(ui, first)
             button = ui.child_window(auto_id='SendPending')
-            check(button.window_text() == '连接即发送', 'no offline send action')
-            button.invoke()
             ui.child_window(title='待连接', control_type='Text').wait('visible', timeout=4)
+            check(not button.exists(timeout=.3) or not button.is_visible(), 'first drop requires approval')
             ui.child_window(auto_id='CloseButton').invoke()
             wait_until(5, .1, lambda: not visible(owner.pid))
             ui = reopen(owner, exe, children)
@@ -96,7 +105,14 @@ def run(exe):
             del session.headers['X-Device-Key']
             with client.call('GET', 'get/' + client.offers()[first.name]) as response:
                 check(response.content == first.read_bytes(), 'first batch mismatch')
-            print('Native drop, one-click before first pairing and exact bytes passed', flush=True)
+            print('Native drop before first pairing, automatic send and exact bytes passed', flush=True)
+            online = exe.parent / 'online.bin'
+            online.write_bytes(bytes(range(231)) * 91)
+            native_drop(ui, online)
+            check(not button.exists(timeout=.3) or not button.is_visible(), 'online drop requires approval')
+            with client.call('GET', 'get/' + client.offers()[online.name]) as response:
+                check(response.content == online.read_bytes(), 'online drop mismatch')
+            print('Connected native drop, no approval and exact bytes passed', flush=True)
             wait_until(18, .25, lambda: ui.child_window(auto_id='Status').window_text() == '等待手机返回')
             second = exe.parent / 'offline.bin'
             second.write_bytes(bytes(range(250)) * 919)
@@ -113,10 +129,10 @@ def run(exe):
             check(not visible(owner.pid), 'incoming transfer stole focus')
             ui = reopen(owner, exe, children)
             ui.child_window(title=incoming.name, control_type='Text').wait('visible', timeout=5)
-            check(len(client.offers()) == 2, 'reopening reset the session')
+            check(len(client.offers()) == 3, 'reopening reset the session')
             win32gui.PostMessage(ui.handle, win32con.WM_CLOSE, 0, 0)
             wait_until(5, .1, lambda: not visible(owner.pid))
-            check(len(client.offers()) == 2, 'system close stopped the session')
+            check(len(client.offers()) == 3, 'system close stopped the session')
             reopen(owner, exe, children)
             print('Offline trusted drop, hidden receive, exact bytes and restore passed', flush=True)
     finally:

@@ -178,9 +178,9 @@ public sealed class TrustedDropTests : IDisposable
     }
 
     [Fact]
-    public void FirstPairingNeverInheritsUnboundDrops()
+    public void FirstPairingNeverInheritsUnapprovedSelections()
     {
-        Assert.Equal(401, _session.AddDrop([FileAt("manual")], _session.View(), out _, out _));
+        SelectManually("manual");
         var phone = PairPhone();
         Assert.Empty(Poll(phone.Ticket));
         Assert.Empty(Poll(phone.Return()));
@@ -189,17 +189,90 @@ public sealed class TrustedDropTests : IDisposable
 
     private string[] ManualIds() => _session.Lists().Sent.Where(x => x.State == "待确认").Select(x => x.Id).ToArray();
 
+    private void SelectManually(params string[] names)
+    {
+        Assert.Equal(401, _session.AddBatch(names.Select(FileAt), null, out int added, out _, keepPending: true));
+        Assert.Equal(names.Length, added);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FirstPairingGetsEveryDropWithoutApprovingOtherFiles(bool app)
+    {
+        SelectManually("private");
+        Drop("one");
+        Drop("two");
+        Assert.Equal(new[] { "待确认", "待连接", "待连接" }, _session.Lists().Sent.Select(x => x.State));
+        Assert.Equal(PairResult.Invalid, _session.Pair("wrong", "other", out _));
+        string? ticket;
+        if (app) ticket = PairPhone().Ticket;
+        else Assert.Equal(PairResult.Ok, _session.Pair(_session.View().Pin, "web", out ticket));
+        var files = Poll(ticket!);
+        Assert.Equal(new[] { "one", "two" }, files.Select(x => x.Name));
+        Assert.Equal(files.Select(x => x.Id), Poll(ticket!).Select(x => x.Id));
+        Assert.Single(ManualIds());
+        Assert.True(_session.Disconnect(ticket));
+        Assert.Empty(Poll(PairPhone().Ticket));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DroppingAnExistingManualSelectionQueuesOnlyThatPath(bool remembered)
+    {
+        Func<string>? reconnect = remembered ? PairPhone().Return : null;
+        if (remembered) _session.Reset();
+        SelectManually("private", "again");
+        Drop("again");
+        Assert.Single(ManualIds());
+        Assert.Equal(202, _session.AddDrop([Path.Combine(_dir, "again")], _session.View(), out int added, out int skipped));
+        Assert.Equal((0, 1), (added, skipped));
+        var ticket = reconnect?.Invoke() ?? PairPhone().Ticket;
+        Assert.Equal("again", Assert.Single(Poll(ticket)).Name);
+        Assert.Equal("private", _session.Lists().Sent.Single(x => x.State == "待确认").Name);
+    }
+
+    [Fact]
+    public void InitialDropCannotCrossARefreshOrPairingDuringInspection()
+    {
+        var start = _session.View();
+        _session.Reset(cancelDrops: true);
+        _session.AddDrop([FileAt("stale")], start, out _, out _);
+        string? ticket = null;
+        IEnumerable<string> PairDuringInspection()
+        {
+            yield return FileAt("first");
+            ticket = PairPhone().Ticket;
+            yield return FileAt("second");
+        }
+        _session.AddDrop(PairDuringInspection(), _session.View(), out _, out _);
+        Assert.Empty(Poll(ticket!));
+        Assert.Equal(3, ManualIds().Length);
+    }
+
+    [Fact]
+    public void RemovingOrRefreshingRevokesAutomaticFirstPairDrops()
+    {
+        Drop("removed");
+        Drop("remaining");
+        _session.Remove(_session.Lists().Sent.First(x => x.Name == "removed").Id);
+        _session.Reset(cancelDrops: true);
+        Assert.Empty(Poll(PairPhone().Ticket));
+        Assert.Equal("待确认", Assert.Single(_session.Lists().Sent).State);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void OneClickApprovesOnlyTheExistingBatchForTheFirstSuccessfulPairing(bool app)
     {
         var before = _session.View();
-        _session.AddDrop([FileAt("one"), FileAt("two")], before, out _, out _);
+        SelectManually("one", "two");
         var approved = ManualIds();
         Assert.True(_session.SendWhenConnected(before, approved));
         Assert.All(_session.Lists().Sent, f => Assert.Equal("待连接", f.State));
-        _session.AddDrop([FileAt("later")], before, out _, out _);
+        SelectManually("later");
         Assert.Equal(PairResult.Invalid, _session.Pair("wrong", "other", out _));
         Assert.Equal(401, _session.FilesIfChanged("invalid", null, out _, out _));
         _clock.Now = _clock.Now.AddMinutes(11); // normal PIN rotation
@@ -217,9 +290,9 @@ public sealed class TrustedDropTests : IDisposable
     public void ChangingSelectionOrPairingDuringApprovalNeverSends()
     {
         var before = _session.View();
-        _session.AddDrop([FileAt("one")], before, out _, out _);
+        SelectManually("one");
         var original = ManualIds();
-        _session.AddDrop([FileAt("two")], before, out _, out _);
+        SelectManually("two");
         Assert.False(_session.SendWhenConnected(before, original));
         var both = ManualIds();
         var phone = PairPhone();
@@ -237,7 +310,7 @@ public sealed class TrustedDropTests : IDisposable
     public void RemovingOrRefreshingCancelsFirstPairApproval()
     {
         var before = _session.View();
-        _session.AddDrop([FileAt("one"), FileAt("two")], before, out _, out _);
+        SelectManually("one", "two");
         var both = ManualIds();
         Assert.True(_session.SendWhenConnected(before, both));
         _session.Remove(both[0]);
@@ -252,11 +325,27 @@ public sealed class TrustedDropTests : IDisposable
         Assert.Equal(PairResult.Ok, _session.Pair(_session.View().Pin, "web", out var old));
         _clock.Now = _clock.Now.AddSeconds(20);
         var view = _session.View();
-        _session.AddDrop([FileAt("one")], view, out _, out _);
+        SelectManually("one");
         Assert.True(_session.SendWhenConnected(view, ManualIds()));
         Assert.Equal("one", Assert.Single(Poll(old!)).Name);
         _session.Reset();
         Assert.Empty(Poll(PairPhone().Ticket));
+    }
+
+    [Fact]
+    public void AbsentBrowserGetsDropsWithoutAButtonOnlyInItsOriginalSession()
+    {
+        Assert.Equal(PairResult.Ok, _session.Pair(_session.View().Pin, "web", out var old));
+        _clock.Now = _clock.Now.AddSeconds(20);
+        var origin = _session.View();
+        Assert.False(origin.Present);
+        Assert.Equal(204, _session.AddDrop([FileAt("direct")], origin, out _, out _));
+        Assert.Equal("direct", Assert.Single(Poll(old!)).Name);
+        Assert.True(_session.Disconnect(old));
+        var replacement = PairPhone();
+        _session.AddDrop([FileAt("stale")], origin, out _, out _);
+        Assert.Empty(Poll(replacement.Ticket));
+        Assert.Single(ManualIds());
     }
 
     [Fact]
@@ -274,6 +363,22 @@ public sealed class TrustedDropTests : IDisposable
         Assert.Equal((1, 1), (added, skipped));
         Assert.Equal("待原手机", Assert.Single(_session.Lists().Sent).State);
         Assert.NotEqual(first.Id, Assert.Single(Poll(phone.Return())).Id);
+    }
+
+    [Fact]
+    public void OnlineDragKeepsOnlyItsOriginalPhoneThroughPassiveRebind()
+    {
+        var phone = PairPhone();
+        var origin = _session.View();
+        _session.Reset();
+        Assert.Equal(202, _session.AddDrop([FileAt("resume")], origin, out _, out _));
+        Assert.Equal("resume", Assert.Single(Poll(phone.Return())).Name);
+        var next = _session.View();
+        _session.Reset(cancelDrops: true);
+        var other = PairPhone();
+        _session.AddDrop([FileAt("changed")], next, out _, out _);
+        Assert.Empty(Poll(other.Ticket));
+        Assert.Equal("待确认", Assert.Single(_session.Lists().Sent).State);
     }
 
     [Fact]

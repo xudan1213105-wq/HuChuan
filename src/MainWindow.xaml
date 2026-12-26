@@ -9,7 +9,7 @@
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
         <Image Source="Assets/logo.png" Width="34" Height="34" RenderOptions.BitmapScalingMode="HighQuality"/>
         <TextBlock x:Name="AppHeading" Text="互传" FontSize="21" FontWeight="Bold" Margin="10,0,0,0"/>
-        <TextBlock x:Name="VersionLabel" Text="1.7.3" FontSize="12" Foreground="{StaticResource Muted}" Margin="7,4,0,0"/>
+        <TextBlock x:Name="VersionLabel" Text="1.7.4" FontSize="12" Foreground="{StaticResource Muted}" Margin="7,4,0,0"/>
         <Border Padding="16,4">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Ellipse x:Name="Light" Fill="{StaticResource Warning}" Height="8" Width="8"/>
@@ -45,7 +45,7 @@
               <Grid Margin="0,0,0,12"><Border Height="1" Background="{StaticResource Stroke}"/><Border Background="White" Padding="12,0" HorizontalAlignment="Center"><TextBlock Style="{StaticResource Caption}" Text="或在手机浏览器输入网址"/></Border></Grid>
               <Border Background="#F4F7FD" CornerRadius="10" Padding="3,5,3,9" Margin="0,0,0,8">
                 <StackPanel>
-                  <Button x:Name="Address" Click="CopyUrl" ToolTip="复制网址（不含配对码）" AutomationProperties.Name="复制连接网址" Padding="2" FontSize="14" FontFamily="Consolas,Microsoft YaHei UI">
+                  <Button x:Name="Address" Click="CopyUrl" ToolTip="复制网址（不含配对码）" AutomationProperties.Name="{Binding Content,RelativeSource={RelativeSource Self}}" AutomationProperties.HelpText="复制连接网址" Padding="2" FontSize="14" FontFamily="Consolas,Microsoft YaHei UI">
                     <Button.ContentTemplate>
                       <DataTemplate><StackPanel Orientation="Horizontal">
                         <TextBlock Text="{Binding}"/>
