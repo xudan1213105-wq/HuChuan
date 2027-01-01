@@ -109,6 +109,10 @@ final class FileHistory extends SQLiteOpenHelper {
             return c.moveToFirst();
         }
     }
+    // MediaStore may be visible to history import while the receipt is still staged (0).
+    // A confirmed deletion covers both staged and published (1) receipts for that item.
+    private static final String LIVE_RECEIPT="published IN (0,1)";
+    private static final String LIVE_AT_URI="uri=? AND "+LIVE_RECEIPT;
     long deleteReceivedMedia(Entry entry,java.util.function.LongSupplier delete,
                              java.util.function.LongConsumer confirmed){
         SQLiteDatabase db=getWritableDatabase();
@@ -116,12 +120,12 @@ final class FileHistory extends SQLiteOpenHelper {
         try{
             List<ReceivedDeletionProofs.Receipt> receipts=new ArrayList<>();
             try(Cursor row=db.query("receipts",new String[]{"peer","remote_id","bytes","at_ms"},
-                    "uri=? AND published=1",new String[]{entry.uri.toString()},null,null,null)){
+                    LIVE_AT_URI,new String[]{entry.uri.toString()},null,null,null)){
                 while(row.moveToNext())receipts.add(new ReceivedDeletionProofs.Receipt(row.getString(0),
                         row.getString(1),entry.uri.toString(),row.getLong(2),row.getLong(3)));
             }
             // Tentative tombstones block receipt deletion until the provider result is known.
-            db.execSQL("UPDATE receipts SET published=2 WHERE uri=? AND published=1",
+            db.execSQL("UPDATE receipts SET published=2 WHERE "+LIVE_AT_URI,
                     new String[]{entry.uri.toString()});
             long size=delete.getAsLong();
             if(size<0)return -1; // Roll back for an ineffective/failed media delete.
@@ -140,7 +144,7 @@ final class FileHistory extends SQLiteOpenHelper {
             // A later receipt for a reused URI must not be treated as deleted.
             for(ReceivedDeletionProofs.Receipt r:proof.receipts){
                 db.execSQL("UPDATE receipts SET published=2 WHERE peer=? AND remote_id=? AND uri=?"+
-                        " AND bytes=? AND at_ms=? AND published=1",
+                        " AND bytes=? AND at_ms=? AND "+LIVE_RECEIPT,
                         new String[]{r.peer,r.id,r.uri,Long.toString(r.bytes),Long.toString(r.at)});
             }
             db.delete("files","id=? AND sent=0 AND uri=?",
@@ -153,7 +157,7 @@ final class FileHistory extends SQLiteOpenHelper {
         db.beginTransaction();
         try{
             // A retry of an unacknowledged offer must not re-download a file the user deleted.
-            db.execSQL("UPDATE receipts SET published=2 WHERE uri=? AND published=1",new String[]{entry.uri.toString()});
+            db.execSQL("UPDATE receipts SET published=2 WHERE "+LIVE_AT_URI,new String[]{entry.uri.toString()});
             db.delete("files","id=? AND sent=0 AND uri=?",new String[]{Long.toString(entry.id),entry.uri.toString()});
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
@@ -213,11 +217,11 @@ final class FileHistory extends SQLiteOpenHelper {
         long historyId=-1;
         db.beginTransaction();
         try{
-            if(name!=null){
-                try(Cursor c=db.query("receipts",new String[]{"uri","bytes","at_ms","published"},RECEIPT_KEY,key,null,null,null)){
-                    if(c.moveToFirst() && c.getInt(3)==0)
-                        historyId=add(Uri.parse(c.getString(0)),name,c.getLong(1),c.getLong(2),false);
-                }
+            try(Cursor c=db.query("receipts",new String[]{"uri","bytes","at_ms","published"},RECEIPT_KEY,key,null,null,null)){
+                if(!c.moveToFirst())throw new IllegalStateException("Missing staged receipt");
+                // A late publish must never turn a deletion (2) back into a live receipt.
+                if(c.getInt(3)!=0){db.setTransactionSuccessful();return -1;}
+                if(name!=null)historyId=add(Uri.parse(c.getString(0)),name,c.getLong(1),c.getLong(2),false);
             }
             ContentValues row=new ContentValues();row.put("published",1);
             if(db.update("receipts",row,RECEIPT_KEY,key)!=1)throw new IllegalStateException("Missing staged receipt");

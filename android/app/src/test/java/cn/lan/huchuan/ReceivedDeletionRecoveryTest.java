@@ -90,6 +90,41 @@ public class ReceivedDeletionRecoveryTest {
         return result.get();
     }
 
+    @Test public void importedVisibleFileWithStagedReceiptStaysDeletedAfterRestart()throws Exception {
+        // MediaStore is already visible and the history import found it before publication committed.
+        app.database.getWritableDatabase().execSQL("UPDATE receipts SET published=0");
+        assertEquals(Collections.singleton(file.id),delete());
+        assertFalse(store.present);
+        try(FileHistory reopened=new FileHistory(app)){
+            assertTrue(reopened.received(app.getContentResolver(),"pc","sample",21));
+            assertTrue(reopened.list().isEmpty());
+            reopened.ackReceipt("pc","sample");
+            assertFalse(reopened.received(app.getContentResolver(),"pc","sample",21));
+        }
+    }
+
+    @Test public void latePublicationCannotUndoConfirmedDeletion()throws Exception {
+        assertEquals(Collections.singleton(file.id),delete());
+        assertTrue(app.database.publishReceipt("pc","sample",NAME)<=0);
+        assertTrue(app.database.list().isEmpty());
+        assertTrue(app.database.received(app.getContentResolver(),"pc","sample",21));
+    }
+
+    @Test public void retryRepairsOnlyTheStagedReceiptInDeletionProof()throws Exception {
+        app.database.getWritableDatabase().execSQL("UPDATE receipts SET published=0");
+        app.database.getWritableDatabase().execSQL(
+                "CREATE TRIGGER fail_cleanup BEFORE DELETE ON files BEGIN SELECT RAISE(ABORT,'test'); END");
+        assertTrue(delete().isEmpty());
+        assertFalse(store.present);
+        app.database.getWritableDatabase().execSQL("DROP TRIGGER fail_cleanup");
+        app.database.getWritableDatabase().execSQL("UPDATE receipts SET published=0");
+        app.database.stageReceipt("pc","other",FILE,21);
+        assertEquals(Collections.singleton(file.id),delete());
+        assertEquals(1,store.deleteCalls);
+        assertTrue(app.database.received(app.getContentResolver(),"pc","sample",21));
+        assertFalse(app.database.received(app.getContentResolver(),"pc","other",21));
+    }
+
     @Test public void confirmedDeletionSurvivesHistoryFailureAndRetryNeverDeletesReusedUri()throws Exception {
         app.database.getWritableDatabase().execSQL(
                 "CREATE TRIGGER fail_history_cleanup BEFORE DELETE ON files BEGIN SELECT RAISE(ABORT,'test'); END");

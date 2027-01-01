@@ -100,13 +100,16 @@ public class MainActivity extends ComponentActivity {
         app.registerActivityLifecycleCallbacks(visibleActivities);
     }
     private Lan pickerTarget;
+    private Transfers.TextSend draftSend;
     // Keep large/possibly private text in process only. Never put the text or a session into the Binder parcel.
     private static final class DraftState {
         final String body;
+        final Transfers.TextSend send;
         final int selection;
         final java.lang.ref.WeakReference<Lan> picker;
         final long[] banner;
-        DraftState(EditText editor,Lan target,long[] banner){
+        DraftState(EditText editor,Transfers.TextSend send,Lan target,long[] banner){
+            this.send=send;
             this.banner=banner;
             body=editor.getText().toString();selection=editor.getSelectionStart();
             picker=new java.lang.ref.WeakReference<>(target);
@@ -196,6 +199,7 @@ public class MainActivity extends ComponentActivity {
             DraftState savedDraft=drafts.remove(state.getString("draftKey"));
             if(savedDraft!=null){
                 draft.setText(savedDraft.body);
+                draftSend=savedDraft.send;
                 draft.setSelection(Math.max(0,Math.min(savedDraft.selection,draft.length())));
                 pickerTarget=savedDraft.picker.get();
                 if(savedDraft.banner!=null)showReceived(savedDraft.banner);
@@ -207,7 +211,7 @@ public class MainActivity extends ComponentActivity {
     }
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);state.putInt("page",page);
-        drafts.put(stateKey,new DraftState(draft,pickerTarget,receivedIds));
+        drafts.put(stateKey,new DraftState(draft,draftSend,pickerTarget,receivedIds));
         while(drafts.size()>4)drafts.remove(drafts.keySet().iterator().next());
         state.putString("draftKey",stateKey);
         history.save(state);
@@ -326,21 +330,34 @@ public class MainActivity extends ComponentActivity {
         draft.setContentDescription("待发送文字，最多 1 MiB");
         flex(draft);((LinearLayout.LayoutParams)draft.getLayoutParams()).setMarginEnd(dp(8));
         sendText=action(composer,"发文字",()->{
+            if(app.textBusy())return;
             String text=draft.getText().toString();
             if(app.session==null){toast("请先连接电脑");navigate(2);}
             else if(text.trim().isEmpty())toast("请输入要发送的文字");
             else if(text.getBytes(UTF_8).length>1048576)toast("文字超过 1 MiB，请拆分发送");
-            else app.text(text);
+            else {
+                draftSend=app.text(text);
+                updateTextAction();
+            }
         });tint(sendText,BLUE,WHITE);sendText.setContentDescription("发送文字");
         draft.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){}
-            public void afterTextChanged(android.text.Editable text){updateTextAction();}
+            public void afterTextChanged(android.text.Editable text){
+                // Editing invalidates the send even if the new text ends up identical.
+                draftSend=null;
+                updateTextAction();
+            }
         });
         updateTextAction();
     }
-    private void updateTextAction(){
-        boolean enabled=draft.length()>0;
+    void updateTextAction(){
+        if(draftSend!=null && draftSend.sent){
+            draftSend=null;
+            draft.setText("");
+            return;
+        }
+        boolean enabled=draft.length()>0 && !app.textBusy();
         sendText.setEnabled(enabled);
         sendText.setAlpha(enabled?1f:.5f);
     }
@@ -467,7 +484,7 @@ public class MainActivity extends ComponentActivity {
     void scan(){startActivityForResult(new Intent(this,ScanActivity.class),1);}
     // ScanActivity explains and requests camera permission; manual pairing needs no camera.
     @Override protected void onResume(){
-        super.onResume();app.screen=this;app.foreground();history.checkAgain();render();
+        super.onResume();app.screen=this;updateTextAction();app.foreground();history.checkAgain();render();
         if(visibleActivities.afterScan!=null && !visibleActivities.scanning()){
             long[] ids=visibleActivities.afterScan;visibleActivities.afterScan=null;
             showReceived(ids);

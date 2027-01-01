@@ -44,7 +44,8 @@ try:
     drag(pos,target,proc.pid)
     drops=[json.loads(s) for s in result.read_text(encoding='utf-8').splitlines()]
     assert drops==[[str(inbox/a)],[str(inbox/a),str(inbox/b)]],drops
-    for name in (a,b):assert (inbox/name).read_bytes()==Path('src/Assets/logo.png').read_bytes()
+    for name,source in ((a,'src/Assets/logo.png'),(b,'.qa/phone-home.png')):
+        assert (inbox/name).read_bytes()==Path(source).read_bytes(),name
     print('Native FileDrop single + multiple verified; originals intact',flush=True)
     area=w.child_window(auto_id='Pick').rectangle();drag(pos,(area.left-60,area.top+8),pid)
 finally:

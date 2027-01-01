@@ -13,6 +13,7 @@ public partial class MainWindow
     private Point _start;
     private FrameworkElement? _pressed;
     private Row? _anchor;
+    private readonly ImageCopyGuard _imageCopies = new();
 
     private void SyncRows(TransferView[] files)
     {
@@ -167,8 +168,10 @@ public partial class MainWindow
     private async void CopyImage(Row row)
     {
         if (!CheckFiles([row])) return;
+        var isCurrent = _imageCopies.Begin();
+        if (isCurrent == null) { Notify("无法访问剪贴板，请重试"); return; }
         var source = await ReceivedFiles.Decode(row.Path);
-        if (_stopping) return;
+        if (_stopping || !isCurrent()) return;
         if (source == null) { Notify("图片过大或格式不支持，请右键复制原文件"); return; }
         try
         {
@@ -180,11 +183,12 @@ public partial class MainWindow
             encoder.Save(png);
             png.Position = 0;
             data.SetData("PNG", png);
+            if (!isCurrent()) return;
             Clipboard.SetDataObject(data, true);
             Notify("已复制图片，可直接粘贴");
         }
         catch (Exception ex) when (ex is ExternalException or IOException or InvalidOperationException or NotSupportedException or OutOfMemoryException)
-        { Notify("复制失败，请重试或拖出原图"); }
+        { if (isCurrent()) Notify("复制失败，请重试或拖出原图"); }
     }
 
     private async void Preview(Row row)

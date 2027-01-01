@@ -618,19 +618,33 @@ public class Transfers extends Application {
             catch(RuntimeException ignored){/* A reminder is not part of saving or acknowledging the file. */}
         }
     }
-    void text(String text){
+    // UI-thread state survives Activity recreation without retaining an editor or its text.
+    static final class TextSend { boolean sent; }
+    private TextSend sendingText;
+    boolean textBusy(){return sendingText!=null;}
+    TextSend text(String text){
         Lan target=session;
+        if(textBusy() || !current(target))return null;
+        TextSend request=sendingText=new TextSend();
         worker.execute(()->{
+            boolean sent=false;
             try {
-                if(!current(target))throw new IOException();
-                callControl(target,"text",text.getBytes(UTF_8));
                 if(!current(target))return;
-                main.post(()->{if(current(target) && screen!=null && screen.draft.getText().toString().equals(text))screen.draft.setText("");});
-                message("文字已发送");poll();
+                callControl(target,"text",text.getBytes(UTF_8));
+                sent=true;
             }catch(Exception e){
                 if(denied(e))expire(target);
                 else if(current(target))message("文字发送失败，草稿已保留");
+            }finally{
+                boolean delivered=sent;
+                main.post(()->{
+                    sendingText=null;
+                    request.sent=delivered && current(target);
+                    if(screen!=null)screen.updateTextAction();
+                });
             }
+            if(sent && current(target)){message("文字已发送");poll();}
         });
+        return request;
     }
 }

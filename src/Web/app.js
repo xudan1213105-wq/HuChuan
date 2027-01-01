@@ -5,7 +5,7 @@ const queue = [];
 let current = null, online = false, paired = false, generation = 0, lastList = '';
 let filesPoll = null, notesPoll = null, textSend = null;
 let textResult = '', textWarning = '';
-const POLL_MS = 6500, UPLOAD_IDLE_MS = 60000, SAVE_WAIT_MS = 120000;
+const POLL_MS = 6500, SESSION_MS = 15000, UPLOAD_IDLE_MS = 60000, SAVE_WAIT_MS = 120000;
 function textStatus() {
   $('textStatus').textContent = [textResult, textWarning].filter(Boolean).join(' · ');
 }
@@ -19,7 +19,17 @@ function showTransfer(visible) {
 }
 let key = location.hash.slice(1);
 if (location.hash) history.replaceState(null, '', '/');
-const post = (path, headers = {}) => fetch('/api/' + path, {method:'POST', headers:{'X-HuChuan':'1', ...headers}});
+async function sessionPost(path, headers = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SESSION_MS);
+  try {
+    return await fetch('/api/' + path, {
+      method:'POST', headers:{'X-HuChuan':'1', ...headers}, signal:controller.signal
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 const size = n => {
   const i = Math.min(4, Math.floor(Math.log(Math.max(n, 1)) / Math.log(1024)));
   return (n / (1024 ** i)).toFixed(i === 0 ? 0 : 1) + ' ' + ['B','KB','MB','GB','TB'][i];
@@ -80,6 +90,7 @@ function showPairing(message) {
   $('uploadCount').textContent = '';
   lastList = '';
   showTransfer(false);
+  $('leave').disabled = false;
   $('pin').value = '';
   $('error').textContent = message;
   document.title = '互传 · 连接电脑';
@@ -154,7 +165,7 @@ async function pair(proof) {
   $('connect').textContent = '连接中…';
   $('error').textContent = '';
   try {
-    const res = await post('pair', {'X-Pair':proof});
+    const res = await sessionPost('pair', {'X-Pair':proof});
     if (res.ok || res.status === 409) await refresh();
     if (paired) return;
     if (res.ok) {
@@ -162,7 +173,11 @@ async function pair(proof) {
       return;
     }
     $('error').textContent = ({409:'已有设备连接，请先在电脑端断开。',429:'尝试次数过多，请稍后再试或重新扫码。',401:'配对码错误或已过期，请查看电脑上的新码。'})[res.status] || '无法完成配对，请使用系统浏览器重新扫码。';
-  } catch { $('error').textContent = '连接失败，请确认电脑和手机在同一局域网。'; }
+  } catch (error) {
+    $('error').textContent = error?.name === 'AbortError'
+      ? '配对超时，请检查网络后刷新页面或重新扫码。'
+      : '连接失败，请确认电脑和手机在同一局域网。';
+  }
   finally { $('connect').disabled = false; $('connect').textContent = '连接'; }
 }
 $('pin').onpaste = e => {
@@ -177,14 +192,21 @@ $('form').onsubmit = e => {
   if (!$('connect').disabled) pair($('pin').value);
 };
 $('leave').onclick = async () => {
+  if ($('leave').disabled) return;
   if ((current || queue.length) && !confirm('断开会取消正在发送的文件，确定断开？')) return;
   const started = generation;
+  $('leave').disabled = true;
   try {
-    const res = await post('leave');
+    const res = await sessionPost('leave');
     if (started !== generation) return;
     if (!res.ok && res.status !== 401) throw Error();
     showPairing('');
-  } catch { if (started === generation) alert('未能断开，请在电脑上操作。'); }
+  } catch (error) {
+    if (started === generation) alert(error?.name === 'AbortError'
+      ? '断开请求超时，请重试或在电脑上断开。' : '未能断开，请在电脑上操作。');
+  } finally {
+    if (started === generation) $('leave').disabled = false;
+  }
 };
 $('refresh').onclick = async () => {
   $('refresh').textContent = '刷新中…'; await refresh();

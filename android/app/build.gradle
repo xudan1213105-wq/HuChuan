@@ -6,8 +6,8 @@ android {
         applicationId 'cn.lan.huchuan'
         minSdk 29
         targetSdk 36
-        versionCode 16
-        versionName '1.4.11'
+        versionCode 17
+        versionName '1.4.12'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

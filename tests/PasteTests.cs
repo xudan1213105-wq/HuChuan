@@ -7,6 +7,43 @@ namespace HuChuan.Tests;
 
 public class PasteTests
 {
+    [Fact]
+    public void NewImageSupersedesOlderDecodeEvenBeforeEitherWrites()
+    {
+        var guard = new ImageCopyGuard(() => 12);
+        var first = guard.Begin()!;
+        var second = guard.Begin()!;
+        Assert.False(first());
+        Assert.True(second());
+    }
+
+    [Fact]
+    public void ClipboardChangeDuringDecodeOrEncodingCancelsImage()
+    {
+        uint sequence = 10;
+        var guard = new ImageCopyGuard(() => sequence);
+        var decoding = guard.Begin()!;
+        sequence++;
+        Assert.False(decoding());
+        var encoding = guard.Begin()!;
+        Assert.True(encoding());
+        sequence++;
+        Assert.False(encoding());
+        Assert.True(guard.Begin()!());
+    }
+
+    [Fact]
+    public void UnavailableClipboardNeverAuthorizesAnOldWrite()
+    {
+        uint sequence = 7;
+        var guard = new ImageCopyGuard(() => sequence);
+        var old = guard.Begin()!;
+        sequence = 0;
+        Assert.Null(guard.Begin());
+        sequence = 7;
+        Assert.False(old());
+    }
+
     [Theory]
     [InlineData("PNG")]
     [InlineData("image/png")]

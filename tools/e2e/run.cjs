@@ -1,10 +1,36 @@
-const {chromium}=require('playwright-core'),fs=require('fs'),crypto=require('crypto'),assert=require('assert');
+const fs=require('fs'),crypto=require('crypto'),assert=require('assert'),path=require('path');
 const runpy=(file,...args)=>require('child_process').execFileSync('python',[`tools/e2e/${file}.py`, fs.readFileSync('.qa/pid','utf-8').trim(),...args],{stdio:'inherit',timeout:18000});
-(async()=>{
-const browser=await chromium.launch({executablePath:'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',headless:true,args:['--no-proxy-server','--disable-background-networking']});
-try {
-const ctx=await browser.newContext({isMobile:true, hasTouch:true,viewport:{width:393,height:852},userAgent:'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/134.0.0.0 Mobile Safari/537.36',acceptDownloads:true});
-const page=await ctx.newPage();page.setDefaultTimeout(8000);page.on('pageerror',e=>console.error(e));
+async function main(){
+    const {chromium}=require('playwright-core');
+    const browser=await chromium.launch({executablePath:'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',headless:true,args:['--no-proxy-server','--disable-background-networking']});
+    await runBrowserChecks(browser, exerciseTransfers);
+}
+
+async function runBrowserChecks(browser, exercise){
+    const errors=[];
+    try {
+        const ctx=await browser.newContext({isMobile:true, hasTouch:true,viewport:{width:393,height:852},userAgent:'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/134.0.0.0 Mobile Safari/537.36',acceptDownloads:true});
+        // Catch uncaught exceptions from every page, including during navigation and teardown.
+        ctx.on('weberror',event=>errors.push(event.error()));
+        await exercise(ctx);
+    } catch(error) {
+        errors.push(error);
+    } finally {
+        try { await browser.close(); } catch(error) { errors.push(error); }
+    }
+    if(errors.length===1) throw errors[0];
+    if(errors.length) throw new AggregateError(errors,'Browser acceptance failed');
+}
+
+function verifyUploadedImages(inbox, images, readFile=fs.readFileSync){
+    for(const {name,buffer} of images){
+        const received=readFile(path.join(inbox,name));
+        assert.ok(received.equals(buffer),`Uploaded image bytes differ: ${name}`);
+    }
+}
+
+async function exerciseTransfers(ctx){
+const page=await ctx.newPage();page.setDefaultTimeout(8000);
 const url=fs.readFileSync('.qa/qr.test','utf-8').trim(); assert(url.startsWith('http://127.0.0.1:'));
 await page.goto(url.split('#')[0]);await page.waitForSelector('#pin');await page.screenshot({path:'.qa/pair.png'});
 await page.locator('#pin').evaluate(input=>{
@@ -22,7 +48,7 @@ for(const width of [320,393]){
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     assert((await page.locator('.receive').boundingBox()).y<(await page.locator('#draft').boundingBox()).y);
 }
-await page.screenshot({path:'.qa/phone-home.png',fullPage:true});
+const phoneHome=await page.screenshot({path:'.qa/phone-home.png',fullPage:true});
 const prompt='  中文 🚀\n\t<script>日志</script>  ';
 await page.fill('#draft',prompt);await page.click('#sendText');await page.waitForSelector('#notes textarea');
 assert.strictEqual(await page.inputValue('#notes textarea'),prompt);console.log('Text round trip OK');
@@ -50,11 +76,19 @@ await stable;
 assert.strictEqual(await page.locator('a.save').count(),1);
 console.log('Unchanged file list retained on HTTP 204');
 const phoneName='手机 测试 # 01.bin';
-await page.locator('#file').setInputFiles([{name:phoneName,mimeType:'application/octet-stream',buffer:seed},{name:phoneName,mimeType:'application/octet-stream',buffer:Buffer.from('sample')},{name:'空白.txt',mimeType:'text/plain',buffer:Buffer.alloc(0)},...['截图 A.png','截图 B.png'].map(name=>({name,mimeType:'image/png',buffer:fs.readFileSync('src/Assets/logo.png')}))]);
+const logo=fs.readFileSync('src/Assets/logo.png');
+// Use distinct PNGs so a mix-up between filenames is observable.
+const images=[
+    {name:'截图 A.png',mimeType:'image/png',buffer:phoneHome},
+    {name:'截图 B.png',mimeType:'image/png',buffer:logo}
+];
+await page.locator('#file').setInputFiles([{name:phoneName,mimeType:'application/octet-stream',buffer:seed},{name:phoneName,mimeType:'application/octet-stream',buffer:Buffer.from('sample')},{name:'空白.txt',mimeType:'text/plain',buffer:Buffer.alloc(0)},...images]);
 await page.waitForFunction(()=>document.querySelectorAll('#uploads .good').length===5);
 assert.strictEqual(await page.textContent('#uploadCount'),'5');
 const inbox=process.argv[2]+'/test-inbox/';
-assert.deepStrictEqual(fs.readFileSync(inbox+phoneName),seed);assert.strictEqual(fs.readFileSync(inbox+'手机 测试 # 01 (1).bin','utf8'),'sample');assert.strictEqual(fs.statSync(inbox+'空白.txt').size,0);console.log('mobile browser->desktop exact bytes, duplicate, empty: OK');
+assert.deepStrictEqual(fs.readFileSync(inbox+phoneName),seed);assert.strictEqual(fs.readFileSync(inbox+'手机 测试 # 01 (1).bin','utf8'),'sample');assert.strictEqual(fs.statSync(inbox+'空白.txt').size,0);
+verifyUploadedImages(inbox, images);
+console.log('mobile browser->desktop exact bytes, duplicate, empty and images: OK');
 await page.screenshot({path:'.qa/mobile.png',fullPage:true});runpy('screen');
 if(process.env.HC_DRAG_TEST){runpy('drag',inbox);await page.waitForTimeout(1700);assert.strictEqual(await page.locator('a.save').count(),1);}
 // In this isolated loopback instance, store the bytes but drop the first response.
@@ -171,5 +205,7 @@ await page.fill('#pin','123456');await page.click('#connect');
 await page.locator('#error').filter({hasText:'电脑已受理配对'}).waitFor();
 assert(await page.locator('#connect').isEnabled() && await page.locator('#transfer').isHidden());
 console.log('Pairing accepted but list unavailable: clear recovery message');
-}finally {await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1});
+}
+
+module.exports={runBrowserChecks,verifyUploadedImages};
+if(require.main===module) main().catch(e=>{console.error(e);process.exitCode=1});
