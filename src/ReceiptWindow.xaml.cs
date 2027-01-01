@@ -28,7 +28,7 @@ public partial class ReceiptWindow : Window
 
     internal static bool CanShowBanner()
     {
-        // Defer to the shell for fullscreen, presentation, quiet or inaccessible desktops.
+        // Stay quiet for fullscreen, presentation, quiet or inaccessible desktops.
         const int acceptsNotifications = 5;
         if (SystemParameters.HighContrast || SHQueryUserNotificationState(out int state) != 0 ||
             state != acceptsNotifications) return false;
@@ -43,17 +43,20 @@ public partial class ReceiptWindow : Window
         }
     }
 
-    internal void ShowLatest(string? fileName)
+    internal void ShowLatest(string heading, string detail, string action, bool receipt)
     {
-        Heading.Text = fileName == null ? "互传 · 收到手机文字" : "互传 · 已收到文件";
-        Detail.Text = fileName ?? "手机发来了一条文字消息";
-        ActionLabel.Text = fileName == null ? "查看消息  →" : "查看收件  →";
+        Title = receipt ? "互传 · 收件提醒" : "互传 · 操作提醒";
+        Heading.Text = "互传 · " + heading;
+        Detail.Text = detail;
+        ActionLabel.Text = action + "  →";
         AutomationProperties.SetName(OpenReceiptButton, Heading.Text + "，" + Detail.Text);
         var work = SystemParameters.WorkArea;
         Left = Math.Max(work.Left, work.Right - Width - 14);
-        Top = Math.Max(work.Top, work.Bottom - Height - 14);
+        // Leave room for a floating input-method toolbar just above the taskbar.
+        Top = Math.Max(work.Top, work.Bottom - Height - 40);
         if (!IsVisible) Show();
         _dismiss.Stop();
+        _dismiss.Interval = TimeSpan.FromSeconds(receipt ? 8 : 5);
         if (!IsMouseOver) _dismiss.Start();
     }
 

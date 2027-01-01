@@ -4,9 +4,9 @@ Windows x64 + 安卓原生 App（Android 10 及以上）或手机浏览器。文
 
 ## 下载与使用
 
-[Windows 1.7.6 单文件 EXE（x64）](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.6/HuChuan-1.7.6-Windows-x64.exe) · [Android 1.4.11 APK](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.6/HuChuan-1.4.11-Android.apk) · [发布说明及校验文件](https://github.com/xudan1213105-wq/HuChuan/releases/latest)
+[Windows 1.7.7 单文件 EXE（x64）](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.7/HuChuan-1.7.7-Windows-x64.exe) · [Android 1.4.12 APK](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.7/HuChuan-1.4.12-Android.apk) · [发布说明及校验文件](https://github.com/xudan1213105-wq/HuChuan/releases/latest)
 
-Windows 也可下载 [含许可证的 ZIP](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.6/HuChuan-1.7.6-Windows-x64.zip)，解压后运行 HuChuan.exe。安卓升级请直接覆盖安装同签名 APK，保留已有配对和历史记录。
+Windows 也可下载 [含许可证的 ZIP](https://github.com/xudan1213105-wq/HuChuan/releases/download/v1.7.7/HuChuan-1.7.7-Windows-x64.zip)，解压后运行 HuChuan.exe。安卓升级请直接覆盖安装同签名 APK，保留已有配对和历史记录。
 
 电脑打开 EXE，手机连到同一可信局域网，用浏览器或安卓 App 扫电脑窗口里的二维码，按提示配对后就能互传文件和文字。浏览器模式无需在手机上安装 App。
 
@@ -32,7 +32,7 @@ Windows 也可下载 [含许可证的 ZIP](https://github.com/xudan1213105-wq/Hu
 - **已经配对过安卓 App**。手机离线时使用右键发送或把文件拖到窗口，文件标为「待原手机」。手机用原配对重连并拉取列表后自动接收。手机刚离线、电脑还显示在线时，尚未开始下载的右键和拖放文件也能等原手机回来。更换设备、重新配对、主动断开或忘记手机不会把原队列自动发给新设备。
 - **首次配对**。未记住设备时，右键发送或拖入的文件标为「待连接」，下一台成功配对的设备可直接接收。只向目标设备展示配对码，发送前可点「移除」取消。已连接的浏览器暂时离线时，右键发送或拖入的文件仅供原会话返回后点击下载。
 - **后台收发**。勾选顶部「登录后后台接收」，以后登录当前 Windows 账户就会自动在托盘启动，不弹主窗口。首次仍需配对。关闭此选项只取消登录自启。启动项指向当前 EXE，移动或换版后在新版中重新勾选。仅在可信局域网使用，程序不修改防火墙。
-- **点击收件提醒**。互传在后台时，点击右下角的文件名或「查看收件」即可唤起主窗口，在「来自手机」中选中对应文件，不会直接打开文件。点 × 只关闭提醒。连续收件只显示最新一条，文字消息不显示正文。互传自己的提醒不会写入 Windows 通知中心，系统报告全屏、演示等状态时改用系统通知。
+- **点击收件提醒**。互传在后台时，点击右下角的文件名或「查看收件」即可唤起主窗口，在「来自手机」中选中对应文件，不会直接打开文件。点 × 只关闭提醒。连续收件只显示最新一条，文字消息不显示正文。右键发送、文字快捷键和收至托盘的反馈也使用互传自己的提醒，点击「查看发送列表」可回到发送页。提醒不会写入 Windows 通知中心。全屏、演示、系统关闭通知或高对比度模式下，改用托盘图标提示。
 - **关窗与退出**。点 × 或按 Alt+F4 收至托盘，继续收发。单击托盘图标或再次打开同版 EXE 即可返回，保留传输、草稿和当前会话。在托盘右键选「退出互传（停止接收）」会彻底退出并清空本次运行的待发队列。电脑关机、休眠、未登录、未联网或程序已退出时无法接收。
 - 同一次发送重试会先检查接收结果，尽量避免重复保存；主动重新选择文件仍是一次新发送。电脑的上传回执在同一会话内保留，退出程序或结束会话后不保证去重。这不是断点续传。
 - 电脑并发接收时为每个文件预留磁盘空间；其他程序仍可能占用同一磁盘。
@@ -108,7 +108,7 @@ Windows + .NET 8 SDK，WPF、Kestrel、QRCoder。`pwsh -File build.ps1` 先跑�
 
 运行 `python tools/e2e/receipt_notice.py --exe out/v1.7.7/HuChuan.exe` 可验证托盘、最小化、窗口被遮挡、连续收件和关闭提醒时的行为。请在已解锁的桌面运行，测试会短暂移动鼠标并点击测试窗口。
 
-运行 `python tools/e2e/explorer_send.py --exe out/v1.7.7/HuChuan.exe` 可用隔离副本验证右键文件参数在冷启动、已有实例和离线重连时的行为。
+运行 `python tools/e2e/explorer_send.py --exe out/v1.7.7/HuChuan.exe --check-notices` 可在允许显示通知的桌面上用隔离副本验证右键发送、后台提醒、关闭提醒和离线重连。
 
 在已登录的 Windows 桌面上，运行 `python tools/e2e/background.py --exe out/v1.7.7/HuChuan.exe` 可验证隐藏启动、真实拖放、配对前和在线拖入免确认、原手机返回、关窗双向收发及同版恢复。需要 requests、cryptography、psutil、pywinauto 和 pywin32，测试期间会短暂移动鼠标。仅使用隔离的本机地址和测试数据。
 

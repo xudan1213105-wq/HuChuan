@@ -45,14 +45,6 @@ public partial class MainWindow
         try { Clipboard.SetText(note.Text); Feedback("已复制手机最新文字"); }
         catch(ExternalException){Feedback("剪贴板正忙，请重试");}
     }
-    private void Feedback(string message)
-    {
-        if(IsActive) Notify(message);
-        else {
-            _tray.Visible=true;
-            _tray.ShowBalloonTip(2200,"互传",message,System.Windows.Forms.ToolTipIcon.Info);
-        }
-    }
     private void QuickSend()
     {
         if(_quick!=null){_quick.Activate();return;}

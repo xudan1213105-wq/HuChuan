@@ -56,8 +56,7 @@ public partial class MainWindow : Window
         _tray.ContextMenuStrip.Items.Add("打开接收文件夹", null, (_, _) => Reveal(_prefs.Folder));
         _tray.ContextMenuStrip.Items.Add("退出互传（停止接收）", null, (_, _) => ExitApplication());
         _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) OpenFromTray(); };
-        _tray.BalloonTipClicked += (_, _) => OpenFromTray();
-        Activated += (_, _) => DismissReceipt();
+        Activated += (_, _) => DismissBanner();
         _timer.Tick += (_, _) => Render();
         StateChanged += (_, _) => ((Grid)Content).Margin = WindowState == WindowState.Maximized ? new Thickness(8) : new Thickness(0);
     }
@@ -375,7 +374,7 @@ public partial class MainWindow : Window
     internal void FromExplorer(string[] files)
     {
         var target = _session.View();
-        bool quiet = files.Length > 0 && !IsActive && (target.Peer != null || target.TrustedPhoneBinding != null);
+        bool quiet = files.Length > 0 && !InForeground && (target.Peer != null || target.TrustedPhoneBinding != null);
         if (!quiet) Restore();
         // Both a new Explorer launch and a file forwarded to the tray are explicit sends.
         if (files.Length > 0) AddFiles(files, target, quiet, directSend: true);
@@ -394,15 +393,15 @@ public partial class MainWindow : Window
         {
             string when = target.FirstPairingBinding != null ? "下一台设备配对后" :
                 _session.Paused ? "恢复自动连接并等原手机重连后" : "原手机重连后";
-            Feedback($"{when}自动发送 {added} 个文件" + (skipped > 0 ? $"，跳过 {skipped} 个" : ""));
+            Feedback($"{when}自动发送 {added} 个文件" + (skipped > 0 ? $"，跳过 {skipped} 个" : ""), files: true);
         }
         else if (status != 204 && added > 0)
         {
             string reason = directSend || target.Peer != null ? "连接已更换" : "尚未指定设备";
             string action = _session.View().Present ? "请核对设备后确认发送" : "可点「连接即发送」";
-            Feedback($"{reason}，{added} 个文件待确认，{action}" + (skipped > 0 ? $"，跳过 {skipped} 个" : ""));
+            Feedback($"{reason}，{added} 个文件待确认，{action}" + (skipped > 0 ? $"，跳过 {skipped} 个" : ""), files: true);
         }
-        else if (quiet) Feedback($"已加入 {added} 个文件，跳过 {skipped} 个");
+        else if (quiet) Feedback($"已加入 {added} 个文件" + (skipped > 0 ? $"，跳过 {skipped} 个" : ""), files: true);
         else if (skipped > 0) Notify($"已添加 {added} 个，跳过 {skipped} 个重复或不支持的项目。仅支持本地文件，最多 500 个。");
     }
 
@@ -494,7 +493,7 @@ public partial class MainWindow : Window
         if (!_trayHintShown && !App.LocalTest)
         {
             _trayHintShown = true;
-            _tray.ShowBalloonTip(3000, "互传已收至托盘", "仍可收发文件。单击图标打开，右键可退出。", Forms.ToolTipIcon.Info);
+            ShowBanner("已收至托盘", "仍可收发文件，右键托盘图标可退出。", "打开互传");
         }
     }
     private void Minimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -523,7 +522,7 @@ public partial class MainWindow : Window
         if (!_exitRequested) { HideToTray(); return; }
         _exitRequested = false;
         _stopping = true;
-        DismissReceipt();
+        DismissBanner();
         StopShortcuts();
         _timer.Stop();
         NetworkChange.NetworkAddressChanged -= OnNetworkChange;

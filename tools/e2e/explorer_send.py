@@ -8,6 +8,7 @@ from pathlib import Path
 import requests
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from pywinauto import Application
 from pywinauto.timings import wait_until
 
 from background import visible
@@ -15,7 +16,7 @@ from handoff import (Client, ROOT, check, check_instance, executable, launch, re
                      reopen, sha, stop, test_channel)
 
 
-def run(exe):
+def run(exe, check_notices=False):
     children = []
     check_instance()
 
@@ -32,6 +33,15 @@ def run(exe):
     def no_approval():
         button = ui.child_window(auto_id='SendPending')
         check(not button.exists(timeout=.3) or not button.is_visible(), 'Explorer requires manual approval')
+
+    def send_notice(expected):
+        app = Application(backend='uia').connect(process=owner.pid)
+        banner = app.window(title='互传 · 操作提醒', control_type='Window')
+        banner.wait('visible', timeout=4)
+        check(banner.child_window(auto_id='Heading').window_text() == '互传 · 文件发送', 'wrong sender')
+        check(expected in banner.child_window(auto_id='Detail').window_text(), 'wrong send status')
+        check(not visible(owner.pid), 'send banner opened the main window')
+        return banner
 
     try:
         cold = sample('冷启动 文件.txt')
@@ -65,6 +75,10 @@ def run(exe):
             wait_until(5, .1, lambda: not visible(owner.pid))
             online = [sample('online 1.bin'), sample('online 2.bin')]
             forward(*online)
+            if check_notices:
+                banner = send_notice('已加入 2 个文件')
+                banner.child_window(auto_id='DismissButton').invoke()
+                banner.wait_not('visible', timeout=3)
             verify(*online)
             check(not visible(owner.pid), 'online Explorer send opened the tray window')
             print('Paired tray instance sent both files without showing the window', flush=True)
@@ -82,7 +96,14 @@ def run(exe):
             wait_until(5, .1, lambda: not visible(owner.pid))
             forward(sample('等原手机重连.bin'))
             check(not visible(owner.pid), 'offline Explorer send opened the tray window')
-            ui = reopen(owner, exe, children)
+            if check_notices:
+                banner = send_notice('原手机重连后自动发送 1 个文件')
+                banner.child_window(auto_id='OpenReceiptButton').invoke()
+                wait_until(5, .1, lambda: visible(owner.pid))
+                banner.wait_not('visible', timeout=3)
+                ui.child_window(title='等原手机重连.bin', control_type='Text').wait('visible', timeout=5)
+            else:
+                ui = reopen(owner, exe, children)
             ui.child_window(title='待原手机', control_type='Text').wait('visible', timeout=5)
             no_approval()
             with requests.Session() as other:
@@ -100,10 +121,12 @@ def run(exe):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', required=True)
-    source = executable(parser.parse_args().exe)
+    parser.add_argument('--check-notices', action='store_true', help='Also check custom banners on a desktop allowing notifications')
+    args = parser.parse_args()
+    source = executable(args.exe)
     (ROOT / '.qa').mkdir(exist_ok=True)
     with test_channel(), tempfile.TemporaryDirectory(prefix='explorer-', dir=ROOT / '.qa') as work:
         copied = Path(work) / source.name
         shutil.copyfile(source, copied)
         check(sha(source) == sha(copied), 'test copy mismatch')
-        run(copied)
+        run(copied, args.check_notices)

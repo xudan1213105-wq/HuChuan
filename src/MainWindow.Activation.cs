@@ -7,41 +7,59 @@ namespace HuChuan;
 
 public partial class MainWindow
 {
-    private ReceiptWindow? _receiptWindow;
+    private ReceiptWindow? _banner;
     private sealed record ReceiptTarget(string? FileId);
     private ReceiptTarget? _receiptTarget;
 
+    // Activation can lag a hide/minimize. A tray send must not restore a hidden window.
+    private bool InForeground => IsVisible && IsActive && WindowState != WindowState.Minimized;
+
     private void ShowReceipt(TransferView? file = null)
     {
-        if (_stopping || (IsVisible && IsActive && WindowState != WindowState.Minimized)) return;
-        _receiptTarget = new ReceiptTarget(file?.Id);
+        if (InForeground) return;
+        ShowBanner(file == null ? "收到手机文字" : "已收到文件",
+            file?.Name ?? "手机发来了一条文字消息", file == null ? "查看消息" : "查看收件",
+            new ReceiptTarget(file?.Id));
+    }
+
+    private void Feedback(string message, bool files = false)
+    {
+        if (InForeground) Notify(message);
+        else ShowBanner(files ? "文件发送" : "文字互传", message, files ? "查看发送列表" : "打开互传");
+    }
+
+    private void ShowBanner(string heading, string detail, string action, ReceiptTarget? target = null)
+    {
+        if (_stopping) return;
+        _receiptTarget = target;
+        _tray.Visible = true;
         if (ReceiptWindow.CanShowBanner())
         {
             try
             {
-                if (_receiptWindow == null)
+                if (_banner == null)
                 {
-                    _receiptWindow = new ReceiptWindow(OpenFromTray);
-                    _receiptWindow.Closed += (_, _) => _receiptWindow = null;
+                    _banner = new ReceiptWindow(OpenFromTray);
+                    _banner.Closed += (_, _) => _banner = null;
                 }
-                _receiptWindow.ShowLatest(file?.Name);
+                _banner.ShowLatest(heading, detail, action, target != null);
                 return;
             }
             catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or System.Windows.Markup.XamlParseException)
             {
-                // A banner failure must not interrupt receiving. Use the tray below.
+                // Keep transfers running even if the window cannot be created.
             }
         }
-        _receiptWindow?.Close();
-        _tray.Visible = true;
-        _tray.ShowBalloonTip(3000, file == null ? "互传" : "互传 · 已收到文件",
-            file?.Name ?? "收到手机文字", Forms.ToolTipIcon.Info);
+        // Respect quiet desktops. A native balloon can be attributed to the launcher.
+        _banner?.Close();
+        _tray.Text = "互传 · " + heading;
     }
 
-    private void DismissReceipt()
+    private void DismissBanner()
     {
         _receiptTarget = null;
-        _receiptWindow?.Close();
+        _banner?.Close();
+        _tray.Text = App.LocalTest ? "互传 · 仅本机测试" : "互传";
     }
 
     private void OpenFromTray()
@@ -98,7 +116,7 @@ public partial class MainWindow
             finally { Topmost = false; }
             Activate();
         }
-        DismissReceipt();
+        DismissBanner();
         _tray.Visible = false;
         if (_prefs.SaveBlocked) Notify("设置读取失败，暂用默认设置；已保护原文件");
     }
